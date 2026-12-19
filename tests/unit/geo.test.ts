@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest';
+import {
+  advanceTime,
+  applyBattleReport,
+  availableResearch,
+  createGeo,
+  formatDate,
+  hireSoldier,
+  inRadarRange,
+  launchIntercept,
+  spawnUfo,
+  squadForMission,
+  startProduction,
+  startResearch
+} from '../../src/logic/geoscape';
+import { addItem, autoEquip, availableWeapons, capacityFor, loadoutInfo, removeItem, setWeapon, soldierWeight } from '../../src/logic/loadout';
+import { registry } from '../../src/logic/registry';
+import { saveGame, loadGame, clearSave } from '../../src/logic/save';
+
+describe('геоскейп', () => {
+  it('создаёт базу с бойцами и финансами', () => {
+    const geo = createGeo(1);
+    expect(geo.soldiers).toHaveLength(6);
+    expect(geo.money).toBeGreaterThan(0);
+    expect(geo.base.buildings.length).toBeGreaterThanOrEqual(6);
+    expect(geo.completedResearch).toEqual([]);
+  });
+
+  it('время идёт, финансирование приходит раз в сутки', () => {
+    let geo = createGeo(1);
+    const start = geo.money;
+    for (let i = 0; i < 48; i++) geo = advanceTime(geo, 60, 1);
+    expect(geo.time).toBe(2880);
+    expect(geo.money).toBeGreaterThan(start);
+  });
+
+  it('исследование прогрессирует и завершается', () => {
+    let geo = startResearch(createGeo(1), 'xeno_biology');
+    expect(geo.research?.id).toBe('xeno_biology');
+    for (let i = 0; i < 400; i++) geo = advanceTime(geo, 60, 1);
+    expect(geo.completedResearch).toContain('xeno_biology');
+    expect(geo.research).toBeNull();
+  });
+
+  it('нельзя начать исследование без предпосылок', () => {
+    const geo = createGeo(1);
+    const before = geo.research;
+    const after = startResearch(geo, 'ship_avenger');
+    expect(after.research).toBe(before);
+  });
+
+  it('список доступных исследований учитывает требования', () => {
+    const geo = createGeo(1);
+    const ids = availableResearch(geo).map((node) => node.id);
+    expect(ids).toContain('xeno_biology');
+    expect(ids).not.toContain('ship_avenger');
+  });
+
+  it('НЛО появляется и ловится радаром рядом с базой', () => {
+    const geo = createGeo(1);
+    const ufo = spawnUfo(geo, 1);
+    expect(ufo.hp).toBeGreaterThan(0);
+    const close = { ...ufo, lat: geo.base.lat + 1, lon: geo.base.lon + 1 };
+    expect(inRadarRange(geo, close)).toBe(true);
+    const far = { ...ufo, lat: geo.base.lat + 40, lon: geo.base.lon + 40 };
+    expect(inRadarRange(geo, far)).toBe(false);
+  });
+
+  it('перехват сбивает НЛО и даёт трофей', () => {
+    let geo = createGeo(1);
+    geo = { ...geo, ufo: { ...spawnUfo(geo, 3), hp: 40, detected: true } };
+    const result = launchIntercept(geo, 3);
+    expect(result.text.length).toBeGreaterThan(5);
+    if (result.success) {
+      expect(result.geo.ufo?.crashed).toBe(true);
+      expect(result.geo.stats.ufosDown).toBe(1);
+    }
+  });
+
+  it('отчёт о бое повышает опыт и деньги', () => {
+    const geo = createGeo(1);
+    const next = applyBattleReport(
+      geo,
+      { outcome: 'win', missionName: 'тест', kills: 3, losses: 1, turns: 6, salvage: 500 },
+      { [geo.soldiers[0].id]: 2 }
+    );
+    expect(next.money).toBe(geo.money + 500);
+    expect(next.stats.wins).toBe(1);
+    expect(next.soldiers[0].kills).toBe(2);
+  });
+
+  it('найм бойца стоит денег и увеличивает отряд', () => {
+    const geo = createGeo(1);
+    const next = hireSoldier(geo);
+    expect(next.soldiers.length).toBe(geo.soldiers.length + 1);
+    expect(next.money).toBe(geo.money - 150);
+  });
+
+  it('производство требует денег и выдаёт предмет', () => {
+    const geo = createGeo(1);
+    const rich = { ...geo, money: 5000 };
+    const next = startProduction(rich, 'medkit');
+    expect(next.production?.itemId).toBe('medkit');
+    expect(next.money).toBeLessThan(rich.money);
+  });
+
+  it('форматирует дату и отдаёт отряд максимум из четырёх бойцов', () => {
+    expect(formatDate(0)).toContain('1999');
+    expect(squadForMission(createGeo(1))).toHaveLength(4);
+  });
+});
+
+describe('снаряжение', () => {
+  it('считает вес и грузоподъёмность', () => {
+    const soldier = createGeo(1).soldiers[0];
+    const info = loadoutInfo(soldier);
+    expect(info.capacity).toBe(capacityFor(soldier));
+    expect(info.weight).toBe(soldierWeight(soldier));
+    expect(info.overloaded).toBe(false);
+  });
+
+  it('не даёт превысить лимит предметов', () => {
+    const soldier = createGeo(1).soldiers[0];
+    let current = soldier;
+    for (let i = 0; i < 5; i++) current = addItem(current, 'grenade', 2).soldier;
+    const count = current.items.find((item) => item.itemId === 'grenade')?.count ?? 0;
+    expect(count).toBeLessThanOrEqual(2);
+  });
+
+  it('удаляет предмет из рюкзака', () => {
+    const soldier = createGeo(1).soldiers[0];
+    const result = removeItem(soldier, 'grenade');
+    expect(result.ok).toBe(true);
+    expect(result.soldier.items.find((item) => item.itemId === 'grenade')?.count).toBe(
+      (soldier.items.find((item) => item.itemId === 'grenade')?.count ?? 0) - 1
+    );
+  });
+
+  it('автоснаряжение ставит лучшее доступное оружие', () => {
+    const soldier = autoEquip(createGeo(1).soldiers[0], ['laser']);
+    const weapons = availableWeapons(['laser']);
+    expect(weapons.some((weapon) => weapon.id === soldier.weaponId)).toBe(true);
+  });
+
+  it('смена оружия не превышает грузоподъёмность', () => {
+    const soldier = setWeapon(createGeo(1).soldiers[0], 'heavy');
+    expect(loadoutInfo(soldier).weight).toBeGreaterThan(0);
+  });
+});
+
+describe('реестр данных', () => {
+  it('все ссылки в данных корректны', () => {
+    const data = registry.get();
+    expect(data.weapons.length).toBeGreaterThanOrEqual(5);
+    expect(data.aliens.length).toBeGreaterThanOrEqual(2);
+    expect(data.items.length).toBeGreaterThanOrEqual(3);
+    for (const alien of data.aliens) {
+      expect(data.weapons.some((weapon) => weapon.id === alien.weaponId)).toBe(true);
+    }
+    for (const node of data.research) {
+      for (const req of node.requires) {
+        expect(data.research.some((other) => other.id === req)).toBe(true);
+      }
+    }
+    expect(data.ships.some((ship) => ship.id === 'avenger')).toBe(true);
+  });
+
+  it('корабль «Мститель» имеет характеристики оригинала', () => {
+    const avenger = registry.ship('avenger');
+    expect(avenger.speed).toBe(5400);
+    expect(avenger.accel).toBe(1200);
+    expect(avenger.fuel).toBe(60);
+    expect(avenger.weapons).toBe(2);
+    expect(avenger.damage).toBe(1200);
+    expect(avenger.cargo).toBe(26);
+    expect(avenger.drones).toBe(4);
+  });
+});
+
+describe('сохранение', () => {
+  it('пишет и читает прогресс через localStorage', () => {
+    const store = new Map<string, string>();
+    const original = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key)
+      },
+      configurable: true
+    });
+    const geo = createGeo(1);
+    expect(saveGame(geo, null)).toBe(true);
+    const loaded = loadGame();
+    expect(loaded?.geo.soldiers).toHaveLength(geo.soldiers.length);
+    clearSave();
+    expect(loadGame()).toBeNull();
+    Object.defineProperty(globalThis, 'localStorage', { value: original, configurable: true });
+  });
+});

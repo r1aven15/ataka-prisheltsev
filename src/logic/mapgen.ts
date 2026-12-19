@@ -1,0 +1,226 @@
+/** Процедурная генерация карты боя: рельеф, дорога, обломки НЛО, растительность. */
+import { idx, isWalkable, tileAt } from './grid';
+import { makeRng, type Rng } from './rng';
+import type { GameMap, GroundKind, Tile } from './types';
+
+const MISSION_NAMES = [
+  'Обломки НЛО: сектор «Север»',
+  'Аварийная посадка: лесополоса',
+  'Посадка в пригороде: шоссе 12',
+  'Сбитый разведчик: поле у базы'
+];
+
+/** Сглаженный шум: сумма нескольких октав хеш-функции. */
+function noise2(x: number, y: number, seed: number): number {
+  const h = (ix: number, iy: number) => {
+    let n = ix * 374761393 + iy * 668265263 + seed * 1442695040;
+    n = (n ^ (n >>> 13)) * 1274126177;
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+  };
+  const fx = x - Math.floor(x);
+  const fy = y - Math.floor(y);
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const a = h(x0, y0);
+  const b = h(x0 + 1, y0);
+  const c = h(x0, y0 + 1);
+  const d = h(x0 + 1, y0 + 1);
+  return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + d * sx) * sy;
+}
+
+const emptyTile = (ground: GroundKind = 'grass'): Tile => ({
+  ground,
+  height: 0,
+  object: null,
+  objHp: 0,
+  cover: 0
+});
+
+const OBJECT_HP: Record<string, number> = {
+  crate: 24,
+  barrel: 18,
+  tree: 0,
+  rock: 0,
+  wall: 0,
+  'ufo-wall': 0,
+  debris: 0
+};
+
+function place(map: GameMap, x: number, y: number, object: Tile['object']) {
+  const tile = tileAt(map, x, y);
+  if (!tile) return;
+  tile.object = object;
+  tile.objHp = object ? (OBJECT_HP[object] ?? 0) : 0;
+}
+
+function isFree(map: GameMap, x: number, y: number): boolean {
+  return isWalkable(map, x, y) && !tileAt(map, x, y)!.object;
+}
+
+export interface MapOptions {
+  w?: number;
+  h?: number;
+  seed?: number;
+  missionName?: string;
+}
+
+export function generateMap(options: MapOptions = {}): GameMap {
+  const w = options.w ?? 20;
+  const h = options.h ?? 20;
+  const seed = options.seed ?? 1;
+  const rng = makeRng(seed);
+  const tiles: Tile[] = [];
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const n = noise2(x * 0.11, y * 0.11, seed) * 0.75 + noise2(x * 0.3, y * 0.3, seed + 7) * 0.25;
+      const height = n > 0.84 ? 2 : n > 0.71 ? 1 : 0;
+      tiles.push({ ...emptyTile(height === 0 ? 'grass' : 'dirt'), height });
+    }
+  }
+
+  const map: GameMap = {
+    w,
+    h,
+    tiles,
+    spawn: [],
+    alienSpawn: [],
+    missionName: options.missionName ?? MISSION_NAMES[Math.abs(seed) % MISSION_NAMES.length]
+  };
+
+  // Дорога с плавным изгибом: две клетки в ширину.
+  for (let x = 0; x < w; x++) {
+    const centerY = Math.round(13 + Math.sin(x * 0.42 + seed) * 1.6);
+    for (let dy = -1; dy <= 1; dy++) {
+      const y = centerY + dy;
+      const tile = tileAt(map, x, y);
+      if (!tile) continue;
+      tile.ground = 'road';
+      tile.height = 0;
+      tile.object = null;
+    }
+  }
+
+  // Обломки НЛО: круглый металлический пол, кольцо корпуса с проходом на юге.
+  const ufoX = Math.round(w * 0.64);
+  const ufoY = Math.round(h * 0.36);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const d = Math.hypot(x - ufoX, y - ufoY);
+      const tile = tileAt(map, x, y);
+      if (!tile) continue;
+      if (d <= 3.2) {
+        tile.ground = 'metal';
+        tile.height = 0;
+        tile.object = null;
+      } else if (d <= 4.1 && d > 3.2) {
+        tile.ground = 'floor';
+        tile.height = 0;
+      }
+    }
+  }
+  for (let a = 0; a < 360; a += 12) {
+    const rad = (a * Math.PI) / 180;
+    const x = Math.round(ufoX + Math.cos(rad) * 3.6);
+    const y = Math.round(ufoY + Math.sin(rad) * 3.6);
+    // Проход в корпусе: юг (примерно 90°) оставляем открытым.
+    if (Math.abs(a - 96) < 20) continue;
+    place(map, x, y, 'ufo-wall');
+  }
+
+  // Внутри корпуса: приборы и контейнеры.
+  place(map, ufoX - 1, ufoY - 1, 'crate');
+  place(map, ufoX + 2, ufoY + 1, 'barrel');
+  place(map, ufoX + 1, ufoY - 2, 'crate');
+
+  // Растительность: кластеры деревьев вдали от дороги и НЛО.
+  let trees = 0;
+  for (let attempt = 0; attempt < 400 && trees < 52; attempt++) {
+    const x = rng.int(w);
+    const y = rng.int(h);
+    const tile = tileAt(map, x, y);
+    if (!tile || tile.ground !== 'grass' || tile.object) continue;
+    if (Math.hypot(x - ufoX, y - ufoY) < 6) continue;
+    if (Math.abs(y - 13) < 3) continue;
+    if (x < 7 && y > 13) continue;
+    if (!isFree(map, x, y)) continue;
+    place(map, x, y, 'tree');
+    trees++;
+  }
+
+  // Камни и техника у дороги.
+  for (let i = 0; i < 12; i++) {
+    const x = rng.int(w);
+    const y = rng.int(h);
+    if (!isFree(map, x, y)) continue;
+    const tile = tileAt(map, x, y)!;
+    if (tile.ground === 'road') continue;
+    place(map, x, y, i % 3 === 0 ? 'rock' : i % 3 === 1 ? 'crate' : 'barrel');
+  }
+
+  // Обломки вокруг места падения.
+  for (let a = 0; a < 360; a += 30) {
+    const rad = (a * Math.PI) / 180;
+    const x = Math.round(ufoX + Math.cos(rad) * rng.range(5, 7));
+    const y = Math.round(ufoY + Math.sin(rad) * rng.range(5, 7));
+    const tile = tileAt(map, x, y);
+    if (!tile || tile.object || tile.ground === 'road') continue;
+    tile.ground = 'dirt';
+    tile.object = 'debris';
+    tile.objHp = 0;
+  }
+
+  // Точки высадки отряда: юго-западная часть карты.
+  const spawnCandidates = [
+    { x: 3, y: h - 4 },
+    { x: 3, y: h - 2 },
+    { x: 5, y: h - 3 },
+    { x: 2, y: h - 6 },
+    { x: 6, y: h - 5 },
+    { x: 4, y: h - 6 }
+  ];
+  for (const point of spawnCandidates) {
+    const tile = tileAt(map, point.x, point.y);
+    if (!tile) continue;
+    tile.object = null;
+    tile.height = 0;
+    if (tile.ground !== 'road') tile.ground = 'dirt';
+    map.spawn.push(point);
+  }
+
+  // Пришельцы: внутри корпуса и рядом с ним.
+  const alienCandidates = [
+    { x: ufoX, y: ufoY },
+    { x: ufoX - 2, y: ufoY + 1 },
+    { x: ufoX + 2, y: ufoY - 1 },
+    { x: ufoX - 1, y: ufoY + 3 },
+    { x: ufoX + 3, y: ufoY + 2 }
+  ];
+  for (const point of alienCandidates) {
+    const tile = tileAt(map, point.x, point.y);
+    if (!tile) continue;
+    tile.object = null;
+    map.alienSpawn.push(point);
+  }
+
+  // Гарантируем, что клетки высадки проходимы.
+  for (const p of map.spawn) {
+    const tile = tileAt(map, p.x, p.y);
+    if (tile) {
+      tile.object = null;
+      tile.height = 0;
+    }
+  }
+
+  return map;
+}
+
+/** Ставит огонь на клетке (используется взрывами). */
+export function ignite(map: GameMap, x: number, y: number, turns = 2) {
+  const i = idx(map, x, y);
+  return { x, y, turns, i };
+}
+
+export type { Rng };

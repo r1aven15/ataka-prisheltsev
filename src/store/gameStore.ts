@@ -1,0 +1,381 @@
+/** Единое состояние игры: экраны, геоскейп, бой, действия игрока. */
+import { create } from 'zustand';
+import {
+  battleSalvage,
+  checkOutcome,
+  createBattle,
+  endTurn as endTurnLogic,
+  moveUnit,
+  pathFor,
+  reachableFor,
+  reload as reloadLogic,
+  selectUnit as selectUnitLogic,
+  shoot,
+  throwGrenade,
+  toggleStance,
+  useMedkit,
+  unitAt
+} from '../logic/battle';
+import {
+  advanceTime,
+  applyBattleReport,
+  createGeo,
+  hireSoldier,
+  launchIntercept,
+  squadForMission,
+  startProduction,
+  startResearch,
+  updateSoldier
+} from '../logic/geoscape';
+import { addItem, autoEquip, loadoutInfo, removeItem, setArmor, setWeapon } from '../logic/loadout';
+import { loadGame, saveGame } from '../logic/save';
+import type { BattleReport, BattleState, GeoState, Screen, Soldier } from '../logic/types';
+
+interface Toast {
+  id: number;
+  text: string;
+  kind: 'info' | 'warn' | 'good';
+}
+
+interface GameStore {
+  screen: Screen;
+  geo: GeoState;
+  battle: BattleState | null;
+  report: BattleReport | null;
+  toasts: Toast[];
+  loadoutSoldierId: string | null;
+  seed: number;
+
+  newGame: (difficulty?: 'норма' | 'сложно') => void;
+  continueGame: () => boolean;
+  toMenu: () => void;
+  toGeo: () => void;
+  advance: (minutes: number) => void;
+  intercept: () => void;
+  research: (id: string) => void;
+  produce: (itemId: string) => void;
+  hire: () => void;
+  autoEquipSoldier: (soldierId: string) => void;
+
+  openLoadout: (soldierId: string | null) => void;
+  changeWeapon: (soldierId: string, weaponId: string) => void;
+  changeArmor: (soldierId: string, armorId: string) => void;
+  addItemToSoldier: (soldierId: string, itemId: string) => void;
+  removeItemFromSoldier: (soldierId: string, itemId: string) => void;
+
+  startMission: () => void;
+  selectUnit: (id: string) => void;
+  moveTo: (x: number, y: number) => void;
+  shootAt: (targetId: string, mode: 'snap' | 'aimed') => void;
+  throwGrenadeAt: (x: number, y: number) => void;
+  endTurn: () => void;
+  reloadWeapon: () => void;
+  useMedkit: () => void;
+  toggleStance: () => void;
+  retreat: () => void;
+  finishBattle: () => void;
+  clearToasts: () => void;
+  pushToast: (text: string, kind?: Toast['kind']) => void;
+  saveNow: () => void;
+}
+
+const initialGeo = createGeo(1);
+
+let toastId = 0;
+
+export const useGame = create<GameStore>((set, get) => ({
+  screen: 'menu',
+  geo: initialGeo,
+  battle: null,
+  report: null,
+  toasts: [],
+  loadoutSoldierId: null,
+  seed: 1,
+
+  pushToast: (text, kind = 'info') =>
+    set((state) => ({ toasts: [...state.toasts.slice(-3), { id: ++toastId, text, kind }] })),
+
+  clearToasts: () => set({ toasts: [] }),
+
+  newGame: (difficulty = 'норма') => {
+    const seed = Math.floor(Math.random() * 100000);
+    set({
+      seed,
+      geo: createGeo(seed, difficulty),
+      battle: null,
+      report: null,
+      screen: 'geo',
+      loadoutSoldierId: null,
+      toasts: [{ id: ++toastId, text: 'База «Север» на связи. Первый перехват — по готовности.', kind: 'good' }]
+    });
+    get().saveNow();
+  },
+
+  continueGame: () => {
+    const data = loadGame();
+    if (!data) return false;
+    set({
+      geo: data.geo,
+      battle: data.battle,
+      screen: data.battle && data.battle.outcome === 'ongoing' ? 'battle' : 'geo',
+      report: null
+    });
+    return true;
+  },
+
+  toMenu: () => set({ screen: 'menu' }),
+
+  toGeo: () => {
+    set({ screen: 'geo', battle: null, report: null });
+    get().saveNow();
+  },
+
+  advance: (minutes) => set((state) => ({ geo: advanceTime(state.geo, minutes, state.seed) })),
+
+  intercept: () => {
+    const { geo, seed } = get();
+    const result = launchIntercept(geo, seed);
+    set({ geo: result.geo });
+    get().pushToast(result.text, result.success ? 'good' : 'warn');
+  },
+
+  research: (id) => {
+    set((state) => ({ geo: startResearch(state.geo, id) }));
+    get().pushToast('Лаборатория приступила к работе.', 'info');
+  },
+
+  produce: (itemId) => {
+    const before = get().geo.production;
+    const geo = startProduction(get().geo, itemId);
+    if (before === geo.production && geo.money === get().geo.money) {
+      get().pushToast('Не хватает средств на производство.', 'warn');
+      return;
+    }
+    set({ geo });
+  },
+
+  hire: () => {
+    const before = get().geo.soldiers.length;
+    const geo = hireSoldier(get().geo);
+    set({ geo });
+    get().pushToast(
+      geo.soldiers.length > before ? `Новый боец: ${geo.soldiers[geo.soldiers.length - 1].name}` : 'Не хватает средств на найм.',
+      geo.soldiers.length > before ? 'good' : 'warn'
+    );
+  },
+
+  autoEquipSoldier: (soldierId) => {
+    const { geo } = get();
+    const soldier = geo.soldiers.find((s) => s.id === soldierId);
+    if (!soldier) return;
+    const equipped = autoEquip(soldier, geo.completedResearch);
+    set({ geo: updateSoldier(geo, equipped) });
+    get().pushToast(`${soldier.name}: снаряжение обновлено.`, 'good');
+  },
+
+  openLoadout: (soldierId) => set({ loadoutSoldierId: soldierId }),
+
+  changeWeapon: (soldierId, weaponId) => {
+    const { geo } = get();
+    const soldier = geo.soldiers.find((s) => s.id === soldierId);
+    if (!soldier) return;
+    const next = setWeapon(soldier, weaponId);
+    const info = loadoutInfo(next);
+    if (info.overloaded) {
+      get().pushToast('Превышена грузоподъёмность: снимите предметы.', 'warn');
+      return;
+    }
+    set({ geo: updateSoldier(geo, next) });
+  },
+
+  changeArmor: (soldierId, armorId) => {
+    const { geo } = get();
+    const soldier = geo.soldiers.find((s) => s.id === soldierId);
+    if (!soldier) return;
+    const next = setArmor(soldier, armorId);
+    if (loadoutInfo(next).overloaded) {
+      get().pushToast('Броня слишком тяжёлая для этого бойца.', 'warn');
+      return;
+    }
+    set({ geo: updateSoldier(geo, next) });
+  },
+
+  addItemToSoldier: (soldierId, itemId) => {
+    const { geo } = get();
+    const soldier = geo.soldiers.find((s) => s.id === soldierId);
+    if (!soldier) return;
+    const result = addItem(soldier, itemId);
+    if (!result.ok) {
+      get().pushToast(result.reason ?? 'Не удалось добавить предмет', 'warn');
+      return;
+    }
+    set({ geo: updateSoldier(geo, result.soldier) });
+  },
+
+  removeItemFromSoldier: (soldierId, itemId) => {
+    const { geo } = get();
+    const soldier = geo.soldiers.find((s) => s.id === soldierId);
+    if (!soldier) return;
+    const result = removeItem(soldier, itemId);
+    if (!result.ok) return;
+    set({ geo: updateSoldier(geo, result.soldier) });
+  },
+
+  startMission: () => {
+    const { geo, seed } = get();
+    const squad = squadForMission(geo);
+    if (!squad.length) {
+      get().pushToast('Нет бойцов для вылета.', 'warn');
+      return;
+    }
+    const battle = createBattle({
+      seed: seed + geo.time,
+      soldiers: squad,
+      alienIds: ['grey', 'grey', 'brute'],
+      missionName: geo.ufo?.crashed ? 'Обломки НЛО: сектор «Север»' : 'Посадка в пригороде: шоссе 12'
+    });
+    set({ battle, screen: 'battle', report: null });
+    get().saveNow();
+  },
+
+  selectUnit: (id) => {
+    const { battle } = get();
+    if (!battle) return;
+    selectUnitLogic(battle, id);
+    set({ battle: { ...battle, events: [] } });
+  },
+
+  moveTo: (x, y) => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId) return;
+    const occupant = unitAt(battle, x, y);
+    if (occupant && occupant.faction === 'alien' && battle.visible[battle.map.w * y + x]) {
+      get().shootAt(occupant.id, 'snap');
+      return;
+    }
+    const path = pathFor(battle, battle.selectedId, { x, y });
+    if (path.length < 2) return;
+    const unit = battle.units.find((u) => u.id === battle.selectedId)!;
+    const result = moveUnit(battle, unit.id, path);
+    if (!result.ok) {
+      if (result.reason) get().pushToast(result.reason, 'warn');
+      return;
+    }
+    if (result.interrupted) get().pushToast(`${unit.name}: движение прервано — реакционный огонь!`, 'warn');
+    checkOutcome(battle);
+    set({ battle: { ...battle } });
+    if (battle.outcome !== 'ongoing') get().finishBattle();
+  },
+
+  shootAt: (targetId, mode) => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId) return;
+    const shooter = battle.units.find((u) => u.id === battle.selectedId)!;
+    const result = shoot(battle, battle.selectedId, targetId, mode);
+    if (!result.log) return;
+    set({ battle: { ...battle } });
+    get().pushToast(`${shooter.name}: ${result.hit ? `попадание, ${result.damage}` : 'промах'} (шанс ${result.chance}%)`, result.hit ? 'good' : 'warn');
+    if (battle.outcome !== 'ongoing') get().finishBattle();
+  },
+
+  throwGrenadeAt: (x, y) => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId) return;
+    const result = throwGrenade(battle, battle.selectedId, x, y);
+    if (!result.ok) {
+      get().pushToast('Граната недоступна: нет заряда, мало TU или слишком далеко.', 'warn');
+      return;
+    }
+    set({ battle: { ...battle } });
+    get().pushToast(`Взрыв: суммарный урон ${result.damage}.`, 'good');
+    if (battle.outcome !== 'ongoing') get().finishBattle();
+  },
+
+  endTurn: () => {
+    const { battle } = get();
+    if (!battle) return;
+    endTurnLogic(battle);
+    set({ battle: { ...battle } });
+    if (battle.outcome !== 'ongoing') get().finishBattle();
+    else get().saveNow();
+  },
+
+  reloadWeapon: () => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId) return;
+    if (!reloadLogic(battle, battle.selectedId)) {
+      get().pushToast('Перезарядка невозможна.', 'warn');
+      return;
+    }
+    set({ battle: { ...battle } });
+  },
+
+  useMedkit: () => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId) return;
+    if (!useMedkit(battle, battle.selectedId)) {
+      get().pushToast('Аптечка не нужна или недоступна.', 'warn');
+      return;
+    }
+    set({ battle: { ...battle } });
+  },
+
+  toggleStance: () => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId) return;
+    toggleStance(battle, battle.selectedId);
+    set({ battle: { ...battle } });
+  },
+
+  retreat: () => {
+    const { battle } = get();
+    if (!battle) return;
+    battle.outcome = 'lose';
+    battle.log.unshift('Отряд отошёл на базу. Операция прервана.');
+    set({ battle: { ...battle } });
+    get().finishBattle();
+  },
+
+  finishBattle: () => {
+    const { battle, geo } = get();
+    if (!battle) return;
+    const kills = battle.units.filter((u) => u.faction === 'alien' && !u.alive).length;
+    const losses = battle.units.filter((u) => u.faction === 'xcom' && !u.alive).length;
+    const report: BattleReport = {
+      outcome: battle.outcome === 'win' ? 'win' : 'lose',
+      missionName: battle.missionName,
+      kills,
+      losses,
+      turns: battle.turn,
+      salvage: battleSalvage(battle)
+    };
+
+    const killMap: Record<string, number> = {};
+    for (const unit of battle.units) {
+      if (unit.faction === 'xcom') killMap[unit.id] = unit.kills;
+    }
+
+    const deadIds = new Set(battle.units.filter((u) => u.faction === 'xcom' && !u.alive).map((u) => u.id));
+    const nextGeo: GeoState = {
+      ...applyBattleReport(geo, report, killMap),
+      soldiers: geo.soldiers.map((soldier) => (deadIds.has(soldier.id) ? { ...soldier, alive: false } : soldier))
+    };
+
+    set({ geo: nextGeo, battle, report, screen: 'result' });
+    saveGame(nextGeo, null);
+  },
+
+  saveNow: () => {
+    const { geo, battle, screen } = get();
+    saveGame(geo, screen === 'battle' ? battle : null);
+  }
+}));
+
+export const selectSoldier = (geo: GeoState, id: string | null): Soldier | undefined =>
+  geo.soldiers.find((s) => s.id === id);
+
+export const currentReachable = () => {
+  const { battle } = useGame.getState();
+  if (!battle || !battle.selectedId) return null;
+  return reachableFor(battle, battle.selectedId);
+};

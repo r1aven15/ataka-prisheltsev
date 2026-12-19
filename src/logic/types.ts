@@ -1,0 +1,169 @@
+/** Общие типы игровых данных: карта, юниты, бой, геоскейп. */
+
+export type GroundKind = 'grass' | 'dirt' | 'road' | 'floor' | 'metal';
+
+export type ObjectKind = 'tree' | 'rock' | 'crate' | 'barrel' | 'wall' | 'ufo-wall' | 'debris';
+
+export interface Tile {
+  ground: GroundKind;
+  /** Высота поверхности в условных единицах (0 — базовая). */
+  height: number;
+  object: ObjectKind | null;
+  /** Прочность объекта: 0 — неразрушимый. */
+  objHp: number;
+  /** Бонус укрытия 0..40. */
+  cover: number;
+}
+
+export interface GameMap {
+  w: number;
+  h: number;
+  tiles: Tile[];
+  /** Точки высадки отряда и зона появления пришельцев. */
+  spawn: { x: number; y: number }[];
+  alienSpawn: { x: number; y: number }[];
+  missionName: string;
+}
+
+export type Faction = 'xcom' | 'alien';
+
+export interface UnitStats {
+  hp: number;
+  tu: number;
+  energy: number;
+  aim: number;
+  reaction: number;
+  strength: number;
+}
+
+export interface BattleUnit {
+  id: string;
+  name: string;
+  faction: Faction;
+  alienId?: string;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  tu: number;
+  maxTu: number;
+  energy: number;
+  maxEnergy: number;
+  morale: number;
+  aim: number;
+  reaction: number;
+  armor: number;
+  weaponId: string;
+  ammo: number;
+  ammoReserve: number;
+  grenades: number;
+  medkits: number;
+  stance: 'stand' | 'crouch';
+  alive: boolean;
+  /** Последняя известная позиция для ИИ пришельцев. */
+  lastKnown?: { x: number; y: number };
+  kills: number;
+  shots: number;
+  hits: number;
+}
+
+export interface ShotResult {
+  hit: boolean;
+  damage: number;
+  chance: number;
+  killed: boolean;
+  log: string;
+}
+
+export type BattleEvent =
+  | { type: 'shot'; from: { x: number; y: number }; to: { x: number; y: number }; hit: boolean; faction: Faction }
+  | { type: 'explosion'; x: number; y: number; radius: number }
+  | { type: 'move'; id: string; path: { x: number; y: number }[] }
+  | { type: 'death'; id: string; x: number; y: number; faction: Faction }
+  | { type: 'heal'; x: number; y: number }
+  | { type: 'psionic'; from: { x: number; y: number }; to: { x: number; y: number } };
+
+export interface BattleState {
+  map: GameMap;
+  units: BattleUnit[];
+  selectedId: string | null;
+  turn: number;
+  phase: 'player' | 'alien';
+  visible: boolean[];
+  explored: boolean[];
+  log: string[];
+  missionName: string;
+  outcome: 'ongoing' | 'win' | 'lose';
+  seed: number;
+  /** Огневые очаги: клетки, которые горят. */
+  fires: { x: number; y: number; turns: number }[];
+  /** События последнего действия — 3D-сцена проигрывает по ним эффекты. */
+  events: BattleEvent[];
+}
+
+export interface Soldier {
+  id: string;
+  name: string;
+  rank: string;
+  stats: UnitStats;
+  missions: number;
+  kills: number;
+  weaponId: string;
+  armorId: string;
+  items: { itemId: string; count: number }[];
+  alive: boolean;
+}
+
+export interface BaseBuilding {
+  id: string;
+  name: string;
+  level: number;
+}
+
+export interface ResearchNode {
+  id: string;
+  name: string;
+  cost: number;
+  requires: string[];
+  unlocks: string[];
+  dossier: string;
+}
+
+export interface UfoContact {
+  id: string;
+  lat: number;
+  lon: number;
+  hp: number;
+  detected: boolean;
+  crashed: boolean;
+  target: 'base' | 'city';
+}
+
+export interface GeoState {
+  time: number;
+  money: number;
+  scientists: number;
+  engineers: number;
+  base: { name: string; lat: number; lon: number; buildings: BaseBuilding[] };
+  soldiers: Soldier[];
+  completedResearch: string[];
+  research: { id: string; progress: number } | null;
+  production: { itemId: string; progress: number } | null;
+  storage: Record<string, number>;
+  ufo: UfoContact | null;
+  interceptor: { ready: boolean; fuel: number; hp: number };
+  stats: { missions: number; wins: number; losses: number; kills: number; ufosDown: number };
+  log: string[];
+  difficulty: 'норма' | 'сложно';
+}
+
+export type Screen = 'menu' | 'geo' | 'battle' | 'result';
+
+export interface BattleReport {
+  outcome: 'win' | 'lose';
+  missionName: string;
+  kills: number;
+  losses: number;
+  turns: number;
+  salvage: number;
+}

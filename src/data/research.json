@@ -1,0 +1,50 @@
+[
+  {
+    "id": "xeno_biology",
+    "name": "Ксенобиология",
+    "cost": 60,
+    "requires": [],
+    "unlocks": ["medkit_plus"],
+    "dossier": "Изучение тканей пришельцев. Даёт улучшенные стимуляторы и подсказки в досье."
+  },
+  {
+    "id": "alien_alloy",
+    "name": "Сплавы пришельцев",
+    "cost": 90,
+    "requires": ["xeno_biology"],
+    "unlocks": ["armor_alloy"],
+    "dossier": "Лёгкий сплав с обшивки НЛО. Основа личной брони «Сплав»."
+  },
+  {
+    "id": "laser_theory",
+    "name": "Лазерная оптика",
+    "cost": 110,
+    "requires": ["xeno_biology"],
+    "unlocks": ["laser"],
+    "dossier": "Фокусирующие линзы из обломков. Открывает лазерную винтовку на складе."
+  },
+  {
+    "id": "plasma_theory",
+    "name": "Плазменные технологии",
+    "cost": 160,
+    "requires": ["laser_theory", "alien_alloy"],
+    "unlocks": ["plasma"],
+    "dossier": "Удержание плазмы в магнитном поле. Открывает плазменную винтовку."
+  },
+  {
+    "id": "ufo_nav",
+    "name": "Навигация НЛО",
+    "cost": 140,
+    "requires": ["alien_alloy"],
+    "unlocks": ["ship_avenger"],
+    "dossier": "Гравитационный привод и навигационный контур. Позволяет построить перехватчик «Мститель»."
+  },
+  {
+    "id": "psi_lab",
+    "name": "Пси-лаборатория",
+    "cost": 120,
+    "requires": ["xeno_biology"],
+    "unlocks": ["psi_shield"],
+    "dossier": "Защита сознания оперативников от пси-атак «Серых»: снижает потерю морали вдвое."
+  }
+]

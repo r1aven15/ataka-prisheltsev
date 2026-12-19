@@ -1,0 +1,755 @@
+/** 3D-сцена боя: рельеф, юниты, туман войны, подсветка пути, камера, эффекты. */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { idx, tileAt } from '../logic/grid';
+import type { BattleEvent, BattleState, GroundKind, Tile } from '../logic/types';
+import { SceneEngine } from './engine';
+import { Fx } from './fx';
+import {
+  buildAlien,
+  buildHealthBar,
+  buildSoldier,
+  buildUfoWreck,
+  barrelGeometry,
+  crateGeometry,
+  debrisGeometry,
+  rockGeometry,
+  treeCrownGeometry,
+  treeTrunkGeometry,
+  wallGeometry,
+  type HealthBar,
+  type UnitModel
+} from './models';
+import { createGroundTexture, createStars } from './textures';
+import { LEVEL_HEIGHT, PALETTE, type Quality } from './theme';
+
+export interface BattleCallbacks {
+  onTileClick: (x: number, y: number) => void;
+  onUnitClick: (id: string) => void;
+  onHover: (tile: { x: number; y: number } | null) => void;
+}
+
+interface UnitView {
+  model: UnitModel;
+  bar: HealthBar;
+  group: THREE.Group;
+  corpse?: THREE.Mesh;
+  walk: number;
+  facing: number;
+  hp: number;
+}
+
+
+const tileTop = (tile: Tile | null): number => (tile ? 0.18 + tile.height * LEVEL_HEIGHT : 0.18);
+
+export class BattleView {
+  private engine: SceneEngine;
+  private fx: Fx;
+  private terrainParts: { mesh: THREE.Mesh; tiles: number[]; base: Float32Array }[] = [];
+  private mapSize = { w: 0, h: 0 };
+  private unitViews = new Map<string, UnitView>();
+  private objects: { mesh: THREE.InstancedMesh; tiles: number[]; matrices: THREE.Matrix4[] }[] = [];
+  private hoverBox: THREE.LineSegments;
+  private reachMesh: THREE.Mesh | null = null;
+  private pathGroup = new THREE.Group();
+  private ring: THREE.Mesh;
+  private sun: THREE.DirectionalLight;
+  private state: BattleState | null = null;
+  private target = new THREE.Vector3();
+  private desired = new THREE.Vector3();
+  private distance = 24;
+  private desiredDistance = 24;
+  private azimuth = Math.PI * 0.25;
+  private elevation = 0.78;
+  private pointers = new Map<number, { x: number; y: number }>();
+  private dragStart = { x: 0, y: 0, time: 0 };
+  private dragging = false;
+  private pinchStart = 0;
+  private pinchDistance = 0;
+  private disposed = false;
+  private lastFocusId: string | null = null;
+
+  constructor(
+    container: HTMLElement,
+    private callbacks: BattleCallbacks,
+    quality: Quality = 'high'
+  ) {
+    this.engine = new SceneEngine(container, { quality, fov: 45, bloom: { strength: 0.42, radius: 0.6, threshold: 0.85 } });
+    this.engine.scene.background = new THREE.Color(0x0a151b);
+    this.engine.scene.fog = new THREE.FogExp2(0x0e1c22, 0.008);
+    this.fx = new Fx(this.engine.scene);
+
+    const hemi = new THREE.HemisphereLight(0xa8cfe4, 0x2a2a18, 1.15);
+    this.engine.scene.add(hemi);
+
+    this.sun = new THREE.DirectionalLight(0xfff0d4, 3.8);
+    this.sun.position.set(12, 20, 9);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.far = 70;
+    this.sun.shadow.camera.left = -20;
+    this.sun.shadow.camera.right = 20;
+    this.sun.shadow.camera.top = 20;
+    this.sun.shadow.camera.bottom = -20;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.02;
+    this.engine.scene.add(this.sun, this.sun.target);
+
+    const rim = new THREE.DirectionalLight(0x4f7fa8, 0.45);
+    rim.position.set(-14, 8, -12);
+    this.engine.scene.add(rim);
+
+    this.engine.scene.add(new THREE.AmbientLight(0x4a4436, 0.55));
+
+    const sky = createStars(900, 90);
+    this.engine.scene.add(sky);
+
+    this.hoverBox = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.96, 0.12, 0.96)),
+      new THREE.LineBasicMaterial({ color: PALETTE.accent, transparent: true, opacity: 0.9 })
+    );
+    this.hoverBox.visible = false;
+    this.engine.scene.add(this.hoverBox, this.pathGroup);
+
+    this.ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.44, 0.035, 8, 32),
+      new THREE.MeshStandardMaterial({ color: PALETTE.accent, emissive: PALETTE.accent, emissiveIntensity: 2.4 })
+    );
+    this.ring.rotation.x = Math.PI / 2;
+    this.ring.visible = false;
+    this.engine.scene.add(this.ring);
+
+    this.engine.onUpdate(this.update);
+    this.bindInput();
+  }
+
+  get scene(): THREE.Scene {
+    return this.engine.scene;
+  }
+
+  /** Полная пересборка сцены боя. */
+  setBattle(state: BattleState) {
+    this.state = state;
+    if (!this.terrainParts.length || this.mapSize.w !== state.map.w || this.mapSize.h !== state.map.h) {
+      this.buildTerrain(state);
+      this.centerCamera(state);
+    }
+    this.syncUnits(state);
+    this.refreshVisibility(state);
+    this.syncFires(state);
+    if (!this.lastFocusId) {
+      // Первый кадр: не уводим камеру с центра карты.
+      this.lastFocusId = state.selectedId;
+    } else if (state.selectedId && state.selectedId !== this.lastFocusId) {
+      this.lastFocusId = state.selectedId;
+      this.focusUnit(state.selectedId, true);
+    }
+  }
+
+  private buildTerrain(state: BattleState) {
+    for (const part of this.terrainParts) {
+      this.engine.scene.remove(part.mesh);
+      part.mesh.geometry.dispose();
+      (part.mesh.material as THREE.Material).dispose();
+    }
+    this.terrainParts = [];
+    for (const obj of this.objects) {
+      this.engine.scene.remove(obj.mesh);
+      obj.mesh.geometry.dispose();
+      (obj.mesh.material as THREE.Material).dispose();
+    }
+    this.objects = [];
+
+    const { map } = state;
+    this.mapSize = { w: map.w, h: map.h };
+    const groups = new Map<GroundKind, { geos: THREE.BufferGeometry[]; tiles: number[] }>();
+
+    map.tiles.forEach((tile, i) => {
+      const x = i % map.w;
+      const y = Math.floor(i / map.w);
+      const top = tileTop(tile);
+      const geo = new THREE.BoxGeometry(1, top + 0.4, 1);
+      geo.translate(x - map.w / 2 + 0.5, (top - 0.4) / 2, y - map.h / 2 + 0.5);
+      const group = groups.get(tile.ground) ?? { geos: [], tiles: [] };
+      group.geos.push(geo);
+      group.tiles.push(i);
+      groups.set(tile.ground, group);
+    });
+
+    for (const [kind, group] of groups) {
+      const merged = mergeGeometries(group.geos, false)!;
+      group.geos.forEach((geo) => geo.dispose());
+      const base = new Float32Array(merged.getAttribute('position').count * 3);
+      group.tiles.forEach((tileIndex, tileOrder) => {
+        const tx = tileIndex % map.w;
+        const ty = Math.floor(tileIndex / map.w);
+        const tone = 0.94 + Math.sin(tx * 1.7 + ty * 2.3) * 0.05;
+        for (let v = 0; v < 24; v++) {
+          const offset = (tileOrder * 24 + v) * 3;
+          // Боковые грани чуть темнее верхней — читается как откос.
+          const side = v >= 8 && v < 12 ? 1 : 0.9;
+          base[offset] = tone * side;
+          base[offset + 1] = tone * side;
+          base[offset + 2] = tone * side;
+        }
+      });
+      merged.setAttribute('color', new THREE.Float32BufferAttribute(base.slice(), 3));
+
+      const material = new THREE.MeshStandardMaterial({
+        map: createGroundTexture(kind),
+        vertexColors: true,
+        roughness: 0.95,
+        metalness: kind === 'metal' ? 0.45 : 0.05
+      });
+      const mesh = new THREE.Mesh(merged, material);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      this.engine.scene.add(mesh);
+      this.terrainParts.push({ mesh, tiles: group.tiles, base });
+    }
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(map.w * 3, map.h * 3),
+      new THREE.MeshStandardMaterial({ color: 0x0b1418, roughness: 1 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.42;
+    ground.receiveShadow = true;
+    this.engine.scene.add(ground);
+
+    this.buildObjects(state);
+    this.buildUfo(state);
+  }
+
+  private buildObjects(state: BattleState) {
+    const { map } = state;
+    const groups: Record<string, { geometry: THREE.BufferGeometry; color: number; metalness?: number }> = {
+      tree: { geometry: treeTrunkGeometry(), color: PALETTE.treeTrunk },
+      crown: { geometry: treeCrownGeometry(), color: PALETTE.treeCrown },
+      rock: { geometry: rockGeometry(), color: PALETTE.rock },
+      crate: { geometry: crateGeometry(), color: PALETTE.wood },
+      barrel: { geometry: barrelGeometry(), color: 0x7a3b2a, metalness: 0.4 },
+      wall: { geometry: wallGeometry(), color: 0x5a6a74, metalness: 0.55 },
+      debris: { geometry: debrisGeometry(), color: 0x555c60 }
+    };
+
+    const placements: Record<string, { tile: number; matrix: THREE.Matrix4 }[]> = {};
+    for (const key of Object.keys(groups)) placements[key] = [];
+
+    map.tiles.forEach((tile, i) => {
+      if (!tile.object) return;
+      const x = i % map.w;
+      const y = Math.floor(i / map.w);
+      const wx = x - map.w / 2 + 0.5;
+      const wz = y - map.h / 2 + 0.5;
+      const top = tileTop(tile);
+      const yaw = ((i * 53) % 100) / 100 * Math.PI * 2;
+      const matrix = new THREE.Matrix4();
+
+      if (tile.object === 'tree') {
+        matrix.compose(new THREE.Vector3(wx, top + 0.4, wz), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+        placements.tree.push({ tile: i, matrix: matrix.clone() });
+        const crownMatrix = new THREE.Matrix4().compose(
+          new THREE.Vector3(wx, top + 0.95, wz),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+          new THREE.Vector3(1.05, 1.15, 1.05)
+        );
+        placements.crown.push({ tile: i, matrix: crownMatrix });
+      } else if (tile.object === 'wall' || tile.object === 'ufo-wall') {
+        matrix.compose(
+          new THREE.Vector3(wx, top + 0.55, wz),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+          new THREE.Vector3(1, 1, 1)
+        );
+        placements.wall.push({ tile: i, matrix });
+      } else if (tile.object === 'crate' || tile.object === 'barrel' || tile.object === 'rock' || tile.object === 'debris') {
+        const key = tile.object;
+        const scale = key === 'rock' ? 0.9 + ((i * 17) % 30) / 100 : 1;
+        matrix.compose(
+          new THREE.Vector3(wx, top + (key === 'crate' ? 0.3 : key === 'barrel' ? 0.36 : key === 'rock' ? 0.2 : 0.05), wz),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+          new THREE.Vector3(scale, scale, scale)
+        );
+        placements[key].push({ tile: i, matrix });
+      }
+    });
+
+    for (const [key, list] of Object.entries(placements)) {
+      if (!list.length) continue;
+      const cfg = groups[key];
+      const material = new THREE.MeshStandardMaterial({
+        color: cfg.color,
+        flatShading: true,
+        roughness: 0.85,
+        metalness: cfg.metalness ?? 0.1
+      });
+      const mesh = new THREE.InstancedMesh(cfg.geometry, material, list.length);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      list.forEach((entry, i) => mesh.setMatrixAt(i, entry.matrix));
+      mesh.instanceMatrix.needsUpdate = true;
+      this.engine.scene.add(mesh);
+      this.objects.push({ mesh, tiles: list.map((entry) => entry.tile), matrices: list.map((entry) => entry.matrix) });
+    }
+  }
+
+  private buildUfo(state: BattleState) {
+    const { map } = state;
+    let cx = 0;
+    let cz = 0;
+    let count = 0;
+    map.tiles.forEach((tile, i) => {
+      if (tile.ground !== 'metal') return;
+      cx += (i % map.w) - map.w / 2 + 0.5;
+      cz += Math.floor(i / map.w) - map.h / 2 + 0.5;
+      count++;
+    });
+    if (!count) return;
+    cx /= count;
+    cz /= count;
+    const wreck = buildUfoWreck();
+    wreck.position.set(cx + 3.4, 0.28, cz - 3.6);
+    wreck.rotation.y = 0.6;
+    this.engine.scene.add(wreck);
+  }
+
+  private syncUnits(state: BattleState) {
+    const seen = new Set<string>();
+    for (const unit of state.units) {
+      seen.add(unit.id);
+      let view = this.unitViews.get(unit.id);
+      if (!view) {
+        const model = unit.faction === 'xcom' ? buildSoldier(unit.armor) : buildAlien(unit.alienId === 'brute' ? 'brute' : 'grey');
+        const group = new THREE.Group();
+        group.add(model.group);
+        const bar = buildHealthBar();
+        bar.sprite.position.y = 1.5;
+        group.add(bar.sprite);
+        group.position.set(unit.x - state.map.w / 2 + 0.5, tileTop(tileAt(state.map, unit.x, unit.y)), unit.y - state.map.h / 2 + 0.5);
+        group.rotation.y = unit.faction === 'xcom' ? Math.PI * 0.15 : Math.PI * 1.15;
+        this.engine.scene.add(group);
+        view = { model, bar, group, walk: 0, facing: group.rotation.y, hp: unit.hp };
+        this.unitViews.set(unit.id, view);
+      }
+
+      const wx = unit.x - state.map.w / 2 + 0.5;
+      const wz = unit.y - state.map.h / 2 + 0.5;
+      const wy = tileTop(tileAt(state.map, unit.x, unit.y));
+      if (Math.abs(view.group.position.x - wx) > 0.01 || Math.abs(view.group.position.z - wz) > 0.01) {
+        view.facing = Math.atan2(wx - view.group.position.x, wz - view.group.position.z);
+        view.walk = 1;
+      }
+      view.group.position.set(wx, wy, wz);
+      view.bar.update(unit.hp, unit.maxHp, unit.faction);
+      view.group.visible = unit.alive;
+      if (!unit.alive && !view.corpse) {
+        const corpse = new THREE.Mesh(
+          new THREE.BoxGeometry(0.62, 0.1, 0.34),
+          new THREE.MeshStandardMaterial({ color: unit.faction === 'alien' ? 0x5b4a4a : 0x2c3a42, roughness: 1 })
+        );
+        corpse.position.set(wx, wy + 0.05, wz);
+        corpse.rotation.y = Math.random() * Math.PI;
+        this.engine.scene.add(corpse);
+        view.corpse = corpse;
+      }
+      if (view.corpse) {
+        const i = idx(state.map, unit.x, unit.y);
+        view.corpse.visible = state.explored[i];
+      }
+    }
+
+    for (const [id, view] of this.unitViews) {
+      if (seen.has(id)) continue;
+      this.engine.scene.remove(view.group);
+      view.bar.dispose();
+      this.unitViews.delete(id);
+    }
+
+    const selected = state.units.find((u) => u.id === state.selectedId);
+    if (selected) {
+      this.ring.visible = true;
+      this.ring.position.set(
+        selected.x - state.map.w / 2 + 0.5,
+        tileTop(tileAt(state.map, selected.x, selected.y)) + 0.06,
+        selected.y - state.map.h / 2 + 0.5
+      );
+    } else {
+      this.ring.visible = false;
+    }
+  }
+
+  private refreshVisibility(state: BattleState) {
+    const { visible, explored } = state;
+    for (const part of this.terrainParts) {
+      const attr = part.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+      const array = attr.array as Float32Array;
+      part.tiles.forEach((tileIndex, tileOrder) => {
+        const factor = visible[tileIndex] ? 1 : explored[tileIndex] ? 0.5 : 0.16;
+        const start = tileOrder * 24 * 3;
+        for (let v = 0; v < 24 * 3; v++) {
+          array[start + v] = part.base[start + v] * factor;
+        }
+      });
+      attr.needsUpdate = true;
+    }
+
+    for (const obj of this.objects) {
+      obj.tiles.forEach((tile, i) => {
+        const exploredTile = explored[tile];
+        const matrix = obj.matrices[i];
+        if (exploredTile) {
+          obj.mesh.setMatrixAt(i, matrix);
+        } else {
+          const hidden = matrix.clone().multiply(new THREE.Matrix4().makeScale(0, 0, 0));
+          obj.mesh.setMatrixAt(i, hidden);
+        }
+      });
+      obj.mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    for (const unit of state.units) {
+      const view = this.unitViews.get(unit.id);
+      if (!view) continue;
+      const i = idx(state.map, unit.x, unit.y);
+      if (unit.faction === 'alien') {
+        view.group.visible = unit.alive && visible[i];
+      } else {
+        view.group.visible = unit.alive;
+      }
+    }
+  }
+
+  private syncFires(state: BattleState) {
+    const active = new Set(state.fires.map((f) => `${f.x}:${f.y}`));
+    for (const fire of state.fires) {
+      const key = `${fire.x}:${fire.y}`;
+      const top = tileTop(tileAt(state.map, fire.x, fire.y));
+      this.fx.setFire(key, new THREE.Vector3(fire.x - state.map.w / 2 + 0.5, top, fire.y - state.map.h / 2 + 0.5), true);
+    }
+    for (const key of this.firesCache) {
+      if (!active.has(key)) {
+        this.fx.setFire(key, new THREE.Vector3(), false);
+      }
+    }
+    this.firesCache = active;
+  }
+
+  private firesCache = new Set<string>();
+
+  /** Подсветка достижимых клеток мягкой заливкой. */
+  setReachable(tiles: { x: number; y: number; cost: number }[] | null) {
+    if (this.reachMesh) {
+      this.engine.scene.remove(this.reachMesh);
+      this.reachMesh.geometry.dispose();
+      (this.reachMesh.material as THREE.Material).dispose();
+      this.reachMesh = null;
+    }
+    if (!tiles || !tiles.length || !this.state) return;
+    const { map } = this.state;
+    const geometries: THREE.BufferGeometry[] = [];
+    for (const tile of tiles) {
+      const geo = new THREE.PlaneGeometry(0.94, 0.94);
+      geo.rotateX(-Math.PI / 2);
+      geo.translate(
+        tile.x - map.w / 2 + 0.5,
+        tileTop(tileAt(map, tile.x, tile.y)) + 0.012,
+        tile.y - map.h / 2 + 0.5
+      );
+      geometries.push(geo);
+    }
+    const merged = mergeGeometries(geometries, false)!;
+    geometries.forEach((geo) => geo.dispose());
+    const material = new THREE.MeshBasicMaterial({
+      color: 0x5cf0d2,
+      transparent: true,
+      opacity: 0.1,
+      depthWrite: false
+    });
+    this.reachMesh = new THREE.Mesh(merged, material);
+    this.engine.scene.add(this.reachMesh);
+  }
+
+  setPath(points: { x: number; y: number }[] | null) {
+    this.pathGroup.clear();
+    if (!points || points.length < 2 || !this.state) return;
+    const material = new THREE.MeshStandardMaterial({
+      color: PALETTE.accentWarm,
+      emissive: PALETTE.accentWarm,
+      emissiveIntensity: 1.8,
+      transparent: true,
+      opacity: 0.95
+    });
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i];
+      const dot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.16), material);
+      dot.position.set(
+        p.x - this.state.map.w / 2 + 0.5,
+        tileTop(tileAt(this.state.map, p.x, p.y)) + 0.05,
+        p.y - this.state.map.h / 2 + 0.5
+      );
+      this.pathGroup.add(dot);
+    }
+    const end = points[points.length - 1];
+    const marker = new THREE.Mesh(
+      new THREE.TorusGeometry(0.3, 0.04, 6, 20),
+      new THREE.MeshStandardMaterial({ color: PALETTE.accentWarm, emissive: PALETTE.accentWarm, emissiveIntensity: 2.2 })
+    );
+    marker.rotation.x = Math.PI / 2;
+    marker.position.set(
+      end.x - this.state.map.w / 2 + 0.5,
+      tileTop(tileAt(this.state.map, end.x, end.y)) + 0.06,
+      end.y - this.state.map.h / 2 + 0.5
+    );
+    this.pathGroup.add(marker);
+  }
+
+  setHover(tile: { x: number; y: number } | null) {
+    if (!tile || !this.state) {
+      this.hoverBox.visible = false;
+      return;
+    }
+    this.hoverBox.visible = true;
+    this.hoverBox.position.set(
+      tile.x - this.state.map.w / 2 + 0.5,
+      tileTop(tileAt(this.state.map, tile.x, tile.y)) + 0.08,
+      tile.y - this.state.map.h / 2 + 0.5
+    );
+  }
+
+  focusUnit(id: string, smooth = true) {
+    const state = this.state;
+    if (!state) return;
+    const unit = state.units.find((u) => u.id === id);
+    if (!unit) return;
+    this.desired.set(unit.x - state.map.w / 2 + 0.5, 0, unit.y - state.map.h / 2 + 0.5);
+    if (!smooth) this.target.copy(this.desired);
+  }
+
+  /** Экранные координаты клетки — для тестов и подсказок интерфейса. */
+  tileToScreen(x: number, y: number): { x: number; y: number } {
+    const state = this.state;
+    const rect = this.engine.renderer.domElement.getBoundingClientRect();
+    if (!state) return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const point = new THREE.Vector3(
+      x - state.map.w / 2 + 0.5,
+      tileTop(tileAt(state.map, x, y)) + 0.1,
+      y - state.map.h / 2 + 0.5
+    ).project(this.engine.camera);
+    return {
+      x: rect.left + ((point.x + 1) / 2) * rect.width,
+      y: rect.top + ((1 - point.y) / 2) * rect.height
+    };
+  }
+
+  private centerCamera(state: BattleState) {
+    this.target.set(0, 0, 0);
+    this.desired.set(0, 0, 0);
+    const aspect = Math.max(0.6, this.engine.camera.aspect);
+    const size = Math.max(state.map.w, state.map.h);
+    const vertical = (size * 0.62) / Math.tan((this.engine.camera.fov * Math.PI) / 360);
+    const horizontal = (size * 0.62) / (Math.tan((this.engine.camera.fov * Math.PI) / 360) * aspect);
+    this.distance = THREE.MathUtils.clamp(Math.max(vertical, horizontal) * 0.6, 10, 40);
+    this.desiredDistance = this.distance;
+  }
+
+  playEvents(events: BattleEvent[]) {
+    if (!this.state) return;
+    const { map } = this.state;
+    const world = (x: number, y: number, lift = 0) => {
+      const top = tileTop(tileAt(map, x, y));
+      return new THREE.Vector3(x - map.w / 2 + 0.5, top + lift, y - map.h / 2 + 0.5);
+    };
+
+    for (const event of events) {
+      if (event.type === 'shot') {
+        const from = world(event.from.x, event.from.y, 0.95);
+        const to = world(event.to.x, event.to.y, 0.75);
+        this.fx.tracer(from, to, event.faction);
+        this.fx.muzzleFlash(from);
+        if (event.hit) this.fx.explosion(to.clone().setY(to.y - 0.2), 0.5);
+      } else if (event.type === 'explosion') {
+        this.fx.explosion(world(event.x, event.y, 0.25), event.radius);
+      } else if (event.type === 'death') {
+        this.fx.death(world(event.x, event.y, 0.5), event.faction);
+      } else if (event.type === 'heal') {
+        this.fx.heal(world(event.x, event.y, 0.3));
+      } else if (event.type === 'psionic') {
+        this.fx.psionic(world(event.from.x, event.from.y, 1.1), world(event.to.x, event.to.y, 0.9));
+      }
+    }
+  }
+
+  private update = (dt: number, elapsed: number) => {
+    this.fx.update(dt);
+    this.target.lerp(this.desired, Math.min(1, dt * 6));
+    this.distance += (this.desiredDistance - this.distance) * Math.min(1, dt * 6);
+
+    const dir = new THREE.Vector3(
+      Math.sin(this.azimuth) * Math.cos(this.elevation),
+      Math.sin(this.elevation),
+      Math.cos(this.azimuth) * Math.cos(this.elevation)
+    );
+    this.engine.camera.position.copy(this.target).addScaledVector(dir, this.distance);
+    this.engine.camera.lookAt(this.target);
+
+    this.ring.rotation.z = elapsed * 0.9;
+    const pulse = 1 + Math.sin(elapsed * 3) * 0.06;
+    this.ring.scale.setScalar(pulse);
+
+    for (const view of this.unitViews.values()) {
+      if (view.walk > 0) {
+        view.walk = Math.max(0, view.walk - dt * 2.4);
+        const swing = Math.sin(elapsed * 14) * 0.5 * view.walk;
+        view.model.leftLeg.rotation.x = swing;
+        view.model.rightLeg.rotation.x = -swing;
+        view.model.leftArm.rotation.x = -swing * 0.6;
+        view.model.rightArm.rotation.x = swing * 0.35;
+        view.group.rotation.y += (view.facing - view.group.rotation.y) * Math.min(1, dt * 8);
+      } else {
+        view.model.leftLeg.rotation.x *= 0.9;
+        view.model.rightLeg.rotation.x *= 0.9;
+        view.model.leftArm.rotation.x *= 0.9;
+        view.model.rightArm.rotation.x *= 0.9;
+        view.group.position.y += Math.sin(elapsed * 2 + view.group.position.x) * 0.0006;
+      }
+    }
+  };
+
+  private pick(clientX: number, clientY: number): { unitId?: string; tile?: { x: number; y: number } } {
+    const state = this.state;
+    if (!state) return {};
+    const rect = this.engine.renderer.domElement.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, this.engine.camera);
+
+    const unitGroups: THREE.Object3D[] = [];
+    for (const [id, view] of this.unitViews) {
+      if (!view.group.visible) continue;
+      view.group.userData.unitId = id;
+      unitGroups.push(view.group);
+    }
+    const unitHits = raycaster.intersectObjects(unitGroups, true);
+    if (unitHits.length) {
+      let node: THREE.Object3D | null = unitHits[0].object;
+      while (node && !node.userData.unitId) node = node.parent;
+      if (node?.userData.unitId) return { unitId: node.userData.unitId as string };
+    }
+
+    if (this.terrainParts.length) {
+      const hits = raycaster.intersectObjects(this.terrainParts.map((part) => part.mesh), false);
+      if (hits.length) {
+        const point = hits[0].point;
+        const x = Math.floor(point.x + state.map.w / 2);
+        const y = Math.floor(point.z + state.map.h / 2);
+        if (x >= 0 && y >= 0 && x < state.map.w && y < state.map.h) return { tile: { x, y } };
+      }
+    }
+    return {};
+  }
+
+  private bindInput() {
+    const element = this.engine.renderer.domElement;
+
+    const onPointerDown = (event: PointerEvent) => {
+      element.setPointerCapture(event.pointerId);
+      this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      this.dragStart = { x: event.clientX, y: event.clientY, time: performance.now() };
+      this.dragging = false;
+      if (this.pointers.size === 2) {
+        const [a, b] = [...this.pointers.values()];
+        this.pinchStart = Math.hypot(a.x - b.x, a.y - b.y);
+        this.pinchDistance = this.desiredDistance;
+      }
+    };
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (!this.pointers.has(event.pointerId)) {
+        const hit = this.pick(event.clientX, event.clientY);
+        this.callbacks.onHover(hit.tile ?? null);
+        if (hit.tile) this.setHover(hit.tile);
+        else this.hoverBox.visible = false;
+        return;
+      }
+      this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (this.pointers.size === 2) {
+        const [a, b] = [...this.pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (this.pinchStart > 0) {
+          const ratio = this.pinchStart / Math.max(1, dist);
+          this.desiredDistance = THREE.MathUtils.clamp(this.pinchDistance * ratio, 8, 46);
+        }
+        return;
+      }
+
+      const dx = event.clientX - this.dragStart.x;
+      const dy = event.clientY - this.dragStart.y;
+      if (!this.dragging && Math.hypot(dx, dy) > 8) this.dragging = true;
+      if (this.dragging) {
+        const scale = this.distance * 0.0022;
+        const right = new THREE.Vector3(Math.cos(this.azimuth), 0, -Math.sin(this.azimuth));
+        const forward = new THREE.Vector3(Math.sin(this.azimuth), 0, Math.cos(this.azimuth));
+        this.desired.addScaledVector(right, -dx * scale * 0.06).addScaledVector(forward, -dy * scale * 0.06);
+        this.clampTarget();
+        this.dragStart = { x: event.clientX, y: event.clientY, time: this.dragStart.time };
+        this.hoverBox.visible = false;
+      }
+    };
+
+    const onPointerUp = (event: PointerEvent) => {
+      const wasDragging = this.dragging;
+      this.pointers.delete(event.pointerId);
+      if (this.pointers.size < 2) this.pinchStart = 0;
+      if (wasDragging) {
+        this.dragging = false;
+        return;
+      }
+      const hit = this.pick(event.clientX, event.clientY);
+      if (hit.unitId) this.callbacks.onUnitClick(hit.unitId);
+      else if (hit.tile) this.callbacks.onTileClick(hit.tile.x, hit.tile.y);
+      this.dragging = false;
+    };
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      this.desiredDistance = THREE.MathUtils.clamp(this.desiredDistance * (1 + event.deltaY * 0.0012), 8, 46);
+    };
+
+    element.addEventListener('pointerdown', onPointerDown);
+    element.addEventListener('pointermove', onPointerMove);
+    element.addEventListener('pointerup', onPointerUp);
+    element.addEventListener('pointercancel', onPointerUp);
+    element.addEventListener('wheel', onWheel, { passive: false });
+    this.cleanupInput = () => {
+      element.removeEventListener('pointerdown', onPointerDown);
+      element.removeEventListener('pointermove', onPointerMove);
+      element.removeEventListener('pointerup', onPointerUp);
+      element.removeEventListener('pointercancel', onPointerUp);
+      element.removeEventListener('wheel', onWheel);
+    };
+  }
+
+  private cleanupInput: () => void = () => {};
+
+  private clampTarget() {
+    const state = this.state;
+    if (!state) return;
+    this.desired.x = THREE.MathUtils.clamp(this.desired.x, -state.map.w / 2 + 2, state.map.w / 2 - 2);
+    this.desired.z = THREE.MathUtils.clamp(this.desired.z, -state.map.h / 2 + 2, state.map.h - state.map.h / 2 - 2);
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.cleanupInput();
+    for (const view of this.unitViews.values()) view.bar.dispose();
+    this.unitViews.clear();
+    this.fx.dispose();
+    this.engine.dispose();
+  }
+}

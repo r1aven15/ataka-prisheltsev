@@ -1,0 +1,41 @@
+{
+  "name": "ataka-prisheltsev",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "АТАКА ПРИШЕЛЬЦЕВ — тактическая стратегия вторжения (веб + Android)",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 12000",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 12001",
+    "test": "tsc --noEmit && vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "android:sync": "npm run build && npx cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug && mkdir -p ../dist/android && cp app/build/outputs/apk/debug/app-debug.apk ../dist/android/app-debug.apk && cd .. && npm run apk:publish",
+    "apk:publish": "mkdir -p dist/download && cp dist/android/app-debug.apk dist/download/app-debug.apk"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "^0.171.0",
+    "zustand": "^5.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0",
+    "@playwright/test": "^1.49.0",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.171.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^25.0.1",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vite-plugin-pwa": "^0.21.1",
+    "vitest": "^3.2.7"
+  }
+}

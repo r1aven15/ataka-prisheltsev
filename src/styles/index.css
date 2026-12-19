@@ -1,0 +1,187 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ufo-bg: #050a0e;
+  --color-ufo-deep: #030608;
+  --color-ufo-panel: #08161b;
+  --color-ufo-panel2: #0c2027;
+  --color-ufo-line: #1d4a52;
+  --color-ufo-line2: #2a6b72;
+  --color-ufo-accent: #3ee6c4;
+  --color-ufo-accent2: #58b9ff;
+  --color-ufo-warm: #ffb347;
+  --color-ufo-danger: #ff4d5e;
+  --color-ufo-text: #d2e8e4;
+  --color-ufo-dim: #7c9a97;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--color-ufo-deep);
+  color: var(--color-ufo-text);
+  overflow: hidden;
+  font-family: ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button {
+  font-family: inherit;
+  touch-action: manipulation;
+}
+
+/* Виньетка и сканлайны поверх 3D, не мешают вводу. */
+#root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+  mix-blend-mode: multiply;
+  z-index: 50;
+}
+
+.ufo-panel {
+  background: linear-gradient(180deg, rgba(10, 26, 32, 0.94), rgba(6, 16, 20, 0.96));
+  border: 1px solid var(--color-ufo-line);
+  box-shadow:
+    inset 0 1px 0 rgba(94, 234, 212, 0.12),
+    0 12px 32px rgba(0, 0, 0, 0.55);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+}
+
+.ufo-panel-flat {
+  background: rgba(8, 22, 27, 0.92);
+  border: 1px solid var(--color-ufo-line);
+}
+
+.ufo-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-ufo-line2);
+  background: linear-gradient(180deg, rgba(20, 48, 54, 0.9), rgba(9, 24, 29, 0.95));
+  color: var(--color-ufo-text);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.08s, color 0.15s;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+
+.ufo-btn:hover:not(:disabled) {
+  border-color: var(--color-ufo-accent);
+  color: #eafff9;
+  background: linear-gradient(180deg, rgba(32, 76, 82, 0.95), rgba(12, 32, 38, 0.95));
+}
+
+.ufo-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.ufo-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ufo-btn-accent {
+  border-color: var(--color-ufo-accent);
+  color: #06181a;
+  background: linear-gradient(180deg, #63f2d6, #2fc4a8);
+}
+
+.ufo-btn-accent:hover:not(:disabled) {
+  background: linear-gradient(180deg, #8bffe8, #3ed6b8);
+  color: #041213;
+}
+
+.ufo-btn-warm {
+  border-color: var(--color-ufo-warm);
+  color: #1a1206;
+  background: linear-gradient(180deg, #ffc978, #e89b3a);
+}
+
+.ufo-btn-warm:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffd99a, #f0ab4c);
+  color: #1a1206;
+}
+
+.ufo-btn-danger {
+  border-color: var(--color-ufo-danger);
+  color: #ffd7db;
+  background: linear-gradient(180deg, rgba(80, 20, 28, 0.95), rgba(40, 10, 14, 0.95));
+}
+
+.ufo-label {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-ufo-dim);
+}
+
+.ufo-title {
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-ufo-accent);
+}
+
+.ufo-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ufo-line2) transparent;
+}
+
+.ufo-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ufo-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-ufo-line2);
+}
+
+.ufo-glow {
+  text-shadow: 0 0 18px rgba(62, 230, 196, 0.45), 0 0 48px rgba(62, 230, 196, 0.18);
+}
+
+.ufo-grid-bg {
+  background-image:
+    linear-gradient(rgba(62, 230, 196, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(62, 230, 196, 0.06) 1px, transparent 1px);
+  background-size: 42px 42px;
+}
+
+@keyframes ufo-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+.ufo-pulse {
+  animation: ufo-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes ufo-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.ufo-rise {
+  animation: ufo-rise 0.25s ease-out both;
+}
