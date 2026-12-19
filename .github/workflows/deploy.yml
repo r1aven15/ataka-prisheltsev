@@ -110,6 +110,11 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk dist/android/app-debug.apk
           cp android/app/build/outputs/apk/release/app-release.apk dist/android/app-release.apk
           ls -lh dist/android
+      - name: Контрольные суммы
+        run: |
+          cd dist/android
+          sha256sum app-release.apk app-debug.apk > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
@@ -126,11 +131,13 @@ jobs:
           files: |
             dist/android/app-release.apk
             dist/android/app-debug.apk
+            dist/SHA256SUMS.txt
           body: |
             Подписанная сборка для Android (release) и отладочная (debug).
 
             **Установка.** Скачайте `app-release.apk` на телефон, откройте файл и разрешите установку
             из этого источника. Если раньше стояла debug-сборка, сначала удалите её: подписи разные.
 
-            Если установка «зависает»: проверьте, что скачался весь файл (3.5 МБ), и что в настройках
-            браузера разрешена установка приложений. `app-debug.apk` — резервный вариант.
+            Если установка «зависает»: проверьте, что скачался весь файл (3.5 МБ) — сверьте SHA-256
+            с `SHA256SUMS.txt`, — и что браузеру разрешена установка приложений.
+            `app-debug.apk` — резервный вариант (4.6 МБ).
