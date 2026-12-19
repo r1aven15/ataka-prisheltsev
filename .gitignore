@@ -17,3 +17,6 @@ test-results/
 .env
 .env.local
 coverage/
+android/keystore.properties
+*.jks
+*.keystore

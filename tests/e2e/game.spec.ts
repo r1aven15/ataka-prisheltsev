@@ -127,13 +127,16 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
 
     const afterMove = await readState(page);
     const moved = afterMove.battle!.units.find((unit) => unit.id === selected.id)!;
-    expect(moved.x !== selected.x || moved.y !== selected.y || moved.tu <= selected.tu).toBe(true);
+    expect({ x: moved.x, y: moved.y }).not.toEqual({ x: selected.x, y: selected.y });
+    expect(moved.tu).toBeLessThan(selected.tu);
 
-    // Конец хода и ход пришельцев.
+    // Конец хода: сначала видна фаза пришельцев, затем новый ход игрока.
     await page.getByTestId('hud-end-turn').click();
-    await page.waitForTimeout(2500);
-    const afterTurn = await readState(page);
-    expect(afterTurn.battle!.turn).toBeGreaterThanOrEqual(2);
+    await expect(page.getByTestId('battle-phase')).toContainText('пришельцев');
+    await expect
+      .poll(async () => (await readState(page)).battle!.turn, { timeout: 12_000 })
+      .toBeGreaterThanOrEqual(2);
+    await expect(page.getByTestId('battle-phase')).toContainText('ваш ход');
     await page.screenshot({ path: `${SHOTS}/05-battle-turn2.png` });
 
     // Журнал боя.
@@ -155,6 +158,42 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     await page.getByTestId('geo-menu').click();
     await page.getByTestId('menu-continue').click();
     await expect(page.getByTestId('geo-globe')).toBeVisible();
+  });
+
+  test('камера тянется, бойцы переключаются', async ({ page }) => {
+    await page.getByTestId('menu-new-game').click();
+    await page.waitForTimeout(1200);
+    await page.getByTestId('geo-start-mission').click();
+    await page.waitForTimeout(2500);
+
+    const camBefore = await page.evaluate(() => {
+      const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+      return { x: view.desired.x, z: view.desired.z };
+    });
+    const stage = await page.getByTestId('battle-stage').boundingBox();
+    await page.mouse.move(stage!.x + stage!.width / 2, stage!.y + stage!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(stage!.x + stage!.width / 2 + 140, stage!.y + stage!.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const camAfter = await page.evaluate(() => {
+      const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+      return { x: view.desired.x, z: view.desired.z };
+    });
+    expect(Math.abs(camAfter.x - camBefore.x) + Math.abs(camAfter.z - camBefore.z)).toBeGreaterThan(1);
+
+    const first = await page.evaluate(() => (window as unknown as { __GAME__: any }).__GAME__.getState().battle.selectedId);
+    await page.getByTestId('hud-next').click();
+    const second = await page.evaluate(() => (window as unknown as { __GAME__: any }).__GAME__.getState().battle.selectedId);
+    expect(second).not.toBe(first);
+
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(150);
+    const third = await page.evaluate(() => (window as unknown as { __GAME__: any }).__GAME__.getState().battle.selectedId);
+    expect(third).not.toBe(second);
+
+    await expect(page.getByTestId('turn-banner')).toContainText(/ход/i);
+    await page.screenshot({ path: `${SHOTS}/09-turn-banner.png` });
   });
 
   test('адаптивность интерфейса на пропорциях 20:9', async ({ page }) => {
@@ -185,8 +224,8 @@ test('полный бой до победы: ИИ пришельцев наст�
   await page.waitForTimeout(800);
   // Фиксированное зерно и старт миссии в одном такте: бой воспроизводим в CI.
   await page.evaluate(() => {
-    const store = (window as unknown as { __GAME__: { setState: (s: { seed: number }) => void; getState: () => any } }).__GAME__;
-    store.setState({ seed: 555 });
+    const store = (window as unknown as { __GAME__: { setState: (s: Record<string, unknown>) => void; getState: () => any } }).__GAME__;
+    store.setState({ seed: 555, alienDelayMs: 0 });
     store.getState().startMission();
   });
   await page.waitForTimeout(2500);
@@ -283,8 +322,8 @@ test('полный бой до победы: ИИ пришельцев наст�
       }
       const current = store.getState().battle;
       if (!current || current.outcome !== 'ongoing') break;
-      store.getState().endTurn();
-      await sleep(30);
+      await store.getState().endTurn();
+      await sleep(20);
     }
 
     const final = store.getState().battle;

@@ -64,6 +64,7 @@ export class BattleView {
   private pointers = new Map<number, { x: number; y: number }>();
   private dragStart = { x: 0, y: 0, time: 0 };
   private dragging = false;
+  private pinchMid: { x: number; y: number } | null = null;
   private pinchStart = 0;
   private pinchDistance = 0;
   private disposed = false;
@@ -688,6 +689,7 @@ export class BattleView {
         const [a, b] = [...this.pointers.values()];
         this.pinchStart = Math.hypot(a.x - b.x, a.y - b.y);
         this.pinchDistance = this.desiredDistance;
+        this.pinchMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       }
     };
 
@@ -708,6 +710,13 @@ export class BattleView {
           const ratio = this.pinchStart / Math.max(1, dist);
           this.desiredDistance = THREE.MathUtils.clamp(this.pinchDistance * ratio, 8, 46);
         }
+        const midX = (a.x + b.x) / 2;
+        const midY = (a.y + b.y) / 2;
+        if (this.pinchMid) {
+          this.panBy(midX - this.pinchMid.x, midY - this.pinchMid.y);
+        }
+        this.pinchMid = { x: midX, y: midY };
+        this.hoverBox.visible = false;
         return;
       }
 
@@ -715,11 +724,7 @@ export class BattleView {
       const dy = event.clientY - this.dragStart.y;
       if (!this.dragging && Math.hypot(dx, dy) > 8) this.dragging = true;
       if (this.dragging) {
-        const scale = this.distance * 0.0022;
-        const right = new THREE.Vector3(Math.cos(this.azimuth), 0, -Math.sin(this.azimuth));
-        const forward = new THREE.Vector3(Math.sin(this.azimuth), 0, Math.cos(this.azimuth));
-        this.desired.addScaledVector(right, -dx * scale * 0.06).addScaledVector(forward, -dy * scale * 0.06);
-        this.clampTarget();
+        this.panBy(dx, dy);
         this.dragStart = { x: event.clientX, y: event.clientY, time: this.dragStart.time };
         this.hoverBox.visible = false;
       }
@@ -728,7 +733,10 @@ export class BattleView {
     const onPointerUp = (event: PointerEvent) => {
       const wasDragging = this.dragging;
       this.pointers.delete(event.pointerId);
-      if (this.pointers.size < 2) this.pinchStart = 0;
+      if (this.pointers.size < 2) {
+        this.pinchStart = 0;
+        this.pinchMid = null;
+      }
       if (wasDragging) {
         this.dragging = false;
         return;
@@ -759,6 +767,23 @@ export class BattleView {
   }
 
   private cleanupInput: () => void = () => {};
+
+  /** Сдвиг камеры по экранному вектору: 1 клетка ≈ 1 клетка под курсором. */
+  private panBy(dx: number, dy: number) {
+    const scale = this.distance * 0.0014;
+    const right = new THREE.Vector3(Math.cos(this.azimuth), 0, -Math.sin(this.azimuth));
+    const forward = new THREE.Vector3(Math.sin(this.azimuth), 0, Math.cos(this.azimuth));
+    this.desired.addScaledVector(right, -dx * scale).addScaledVector(forward, -dy * scale);
+    this.clampTarget();
+  }
+
+  /** Плавно навести камеру на клетку. */
+  centerOn(x: number, y: number) {
+    const state = this.state;
+    if (!state) return;
+    this.desired.set(x - state.map.w / 2 + 0.5, 0, y - state.map.h / 2 + 0.5);
+    this.clampTarget();
+  }
 
   private clampTarget() {
     const state = this.state;

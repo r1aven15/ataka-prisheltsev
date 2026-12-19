@@ -544,27 +544,38 @@ function playerReactionFire(state: BattleState, mover: BattleUnit) {
   }
 }
 
-/** Ход пришельцев и передача хода игроку. */
-export function endTurn(state: BattleState): void {
+/** Начало хода пришельцев: сцена показывает фазу, ИИ действует по шагам. */
+export function beginAlienTurn(state: BattleState): void {
   if (state.outcome !== 'ongoing') return;
   state.phase = 'alien';
   state.events = [];
+  state.alienCursor = 0;
+  log(state, `Ход ${state.turn}: пришельцы действуют.`);
+  for (const alien of aliveAliens(state)) alien.tu = alien.maxTu;
+}
 
-  for (const alien of aliveAliens(state)) {
-    if (state.outcome !== 'ongoing') break;
-    alien.tu = alien.maxTu;
-    alienAct(state, alien);
-    computeVisibility(state);
-  }
+/** Один пришелец делает свой ход. Возвращает true, если остались ещё не ходившие. */
+export function alienTurnStep(state: BattleState): boolean {
+  if (state.outcome !== 'ongoing') return false;
+  const aliens = aliveAliens(state);
+  const cursor = state.alienCursor ?? 0;
+  if (cursor >= aliens.length) return false;
+  state.alienCursor = cursor + 1;
+  state.events = [];
+  alienAct(state, aliens[cursor]);
+  computeVisibility(state);
+  checkOutcome(state);
+  return state.outcome === 'ongoing' && (state.alienCursor ?? 0) < aliveAliens(state).length;
+}
 
-  if (state.outcome !== 'ongoing') {
-    state.phase = 'player';
-    return;
-  }
-
-  state.turn += 1;
+/** Конец хода пришельцев: новый ход, восстановление отряда, урон от огня. */
+export function finishAlienTurn(state: BattleState): void {
+  state.alienCursor = 0;
   state.phase = 'player';
   state.events = [];
+  if (state.outcome !== 'ongoing') return;
+
+  state.turn += 1;
 
   for (const unit of aliveSquad(state)) {
     unit.tu = unit.maxTu;
@@ -592,6 +603,16 @@ export function endTurn(state: BattleState): void {
   computeVisibility(state);
   checkOutcome(state);
   log(state, `Ход ${state.turn}: отряд готов действовать.`);
+}
+
+/** Полный ход пришельцев одним вызовом (для тестов и мгновенного режима). */
+export function endTurn(state: BattleState): void {
+  if (state.outcome !== 'ongoing') return;
+  beginAlienTurn(state);
+  while (alienTurnStep(state)) {
+    if (state.outcome !== 'ongoing') break;
+  }
+  finishAlienTurn(state);
 }
 
 /** Оценка трофеев после боя. */

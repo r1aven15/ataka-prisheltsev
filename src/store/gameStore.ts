@@ -4,7 +4,9 @@ import {
   battleSalvage,
   checkOutcome,
   createBattle,
-  endTurn as endTurnLogic,
+  alienTurnStep,
+  beginAlienTurn,
+  finishAlienTurn,
   moveUnit,
   pathFor,
   reachableFor,
@@ -45,6 +47,8 @@ interface GameStore {
   toasts: Toast[];
   loadoutSoldierId: string | null;
   seed: number;
+  /** Пауза между действиями пришельцев (мс), чтобы игрок видел ход ИИ. */
+  alienDelayMs: number;
 
   newGame: (difficulty?: 'норма' | 'сложно') => void;
   continueGame: () => boolean;
@@ -65,10 +69,11 @@ interface GameStore {
 
   startMission: () => void;
   selectUnit: (id: string) => void;
+  nextSoldier: () => void;
   moveTo: (x: number, y: number) => void;
   shootAt: (targetId: string, mode: 'snap' | 'aimed') => void;
   throwGrenadeAt: (x: number, y: number) => void;
-  endTurn: () => void;
+  endTurn: () => Promise<void>;
   reloadWeapon: () => void;
   useMedkit: () => void;
   toggleStance: () => void;
@@ -91,6 +96,7 @@ export const useGame = create<GameStore>((set, get) => ({
   toasts: [],
   loadoutSoldierId: null,
   seed: 1,
+  alienDelayMs: 420,
 
   pushToast: (text, kind = 'info') =>
     set((state) => ({ toasts: [...state.toasts.slice(-3), { id: ++toastId, text, kind }] })),
@@ -240,14 +246,26 @@ export const useGame = create<GameStore>((set, get) => ({
 
   selectUnit: (id) => {
     const { battle } = get();
-    if (!battle) return;
+    if (!battle || battle.phase !== 'player') return;
     selectUnitLogic(battle, id);
+    set({ battle: { ...battle, events: [] } });
+  },
+
+  nextSoldier: () => {
+    const { battle } = get();
+    if (!battle || battle.phase !== 'player') return;
+    const squad = battle.units.filter((u) => u.faction === 'xcom' && u.alive);
+    if (!squad.length) return;
+    const currentIndex = squad.findIndex((u) => u.id === battle.selectedId);
+    const ordered = [...squad.slice(currentIndex + 1), ...squad.slice(0, currentIndex + 1)];
+    const next = ordered.find((u) => u.tu > 0) ?? ordered[0];
+    selectUnitLogic(battle, next.id);
     set({ battle: { ...battle, events: [] } });
   },
 
   moveTo: (x, y) => {
     const { battle } = get();
-    if (!battle || !battle.selectedId) return;
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
     const occupant = unitAt(battle, x, y);
     if (occupant && occupant.faction === 'alien' && battle.visible[battle.map.w * y + x]) {
       get().shootAt(occupant.id, 'snap');
@@ -269,7 +287,7 @@ export const useGame = create<GameStore>((set, get) => ({
 
   shootAt: (targetId, mode) => {
     const { battle } = get();
-    if (!battle || !battle.selectedId) return;
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
     const shooter = battle.units.find((u) => u.id === battle.selectedId)!;
     const result = shoot(battle, battle.selectedId, targetId, mode);
     if (!result.log) return;
@@ -280,7 +298,7 @@ export const useGame = create<GameStore>((set, get) => ({
 
   throwGrenadeAt: (x, y) => {
     const { battle } = get();
-    if (!battle || !battle.selectedId) return;
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
     const result = throwGrenade(battle, battle.selectedId, x, y);
     if (!result.ok) {
       get().pushToast('Граната недоступна: нет заряда, мало TU или слишком далеко.', 'warn');
@@ -291,18 +309,41 @@ export const useGame = create<GameStore>((set, get) => ({
     if (battle.outcome !== 'ongoing') get().finishBattle();
   },
 
-  endTurn: () => {
-    const { battle } = get();
-    if (!battle) return;
-    endTurnLogic(battle);
+  /** Ход пришельцев идёт по шагам с паузой: игрок видит, что происходит. */
+  endTurn: async () => {
+    const { battle, alienDelayMs } = get();
+    if (!battle || battle.phase === 'alien' || battle.outcome !== 'ongoing') return;
+
+    beginAlienTurn(battle);
     set({ battle: { ...battle } });
-    if (battle.outcome !== 'ongoing') get().finishBattle();
+
+    const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    let more = true;
+    while (more) {
+      await pause(alienDelayMs);
+      const current = get().battle;
+      if (!current || current.outcome !== 'ongoing') break;
+      more = alienTurnStep(current);
+      set({ battle: { ...current } });
+      if (current.outcome !== 'ongoing') {
+        get().finishBattle();
+        return;
+      }
+    }
+
+    await pause(Math.round(alienDelayMs * 0.6));
+    const current = get().battle;
+    if (!current || current.outcome !== 'ongoing') return;
+    finishAlienTurn(current);
+    set({ battle: { ...current } });
+    if (current.outcome !== 'ongoing') get().finishBattle();
     else get().saveNow();
   },
 
   reloadWeapon: () => {
     const { battle } = get();
-    if (!battle || !battle.selectedId) return;
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
     if (!reloadLogic(battle, battle.selectedId)) {
       get().pushToast('Перезарядка невозможна.', 'warn');
       return;
@@ -312,7 +353,7 @@ export const useGame = create<GameStore>((set, get) => ({
 
   useMedkit: () => {
     const { battle } = get();
-    if (!battle || !battle.selectedId) return;
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
     if (!useMedkit(battle, battle.selectedId)) {
       get().pushToast('Аптечка не нужна или недоступна.', 'warn');
       return;
@@ -322,7 +363,7 @@ export const useGame = create<GameStore>((set, get) => ({
 
   toggleStance: () => {
     const { battle } = get();
-    if (!battle || !battle.selectedId) return;
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
     toggleStance(battle, battle.selectedId);
     set({ battle: { ...battle } });
   },

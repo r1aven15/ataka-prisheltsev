@@ -25,6 +25,7 @@ export function BattleHud() {
   const modeRef = useRef<Mode>('move');
   const battle = useGame((s) => s.battle);
   const selectUnit = useGame((s) => s.selectUnit);
+  const nextSoldier = useGame((s) => s.nextSoldier);
   const endTurn = useGame((s) => s.endTurn);
   const reloadWeapon = useGame((s) => s.reloadWeapon);
   const useMedkit = useGame((s) => s.useMedkit);
@@ -37,10 +38,42 @@ export function BattleHud() {
   const [panel, setPanel] = useState<PanelKind>(null);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [hoverCost, setHoverCost] = useState<number | null>(null);
+  const [banner, setBanner] = useState<{ text: string; hint: string; tone: 'player' | 'alien' } | null>(null);
 
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  const turnKey = battle ? `${battle.turn}:${battle.phase}` : 'none';
+
+  useEffect(() => {
+    if (!battle) return;
+    const alien = battle.phase === 'alien';
+    setBanner({
+      text: alien ? 'ХОД ПРИШЕЛЬЦЕВ' : `ХОД ${battle.turn}`,
+      hint: alien ? 'противник действует — подождите' : 'ваш ход: выберите бойца и действуйте',
+      tone: alien ? 'alien' : 'player'
+    });
+    const timer = setTimeout(() => setBanner(null), alien ? 1500 : 1400);
+    return () => clearTimeout(timer);
+  }, [turnKey, battle]);
+
+  // Горячие клавиши: Tab — следующий боец, Enter — конец хода.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const state = useGame.getState();
+      if (!state.battle || state.screen !== 'battle') return;
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        state.nextSoldier();
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        void state.endTurn();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -50,7 +83,7 @@ export function BattleHud() {
         onTileClick: (x, y) => {
           const state = useGame.getState();
           const current = state.battle;
-          if (!current) return;
+          if (!current || current.phase !== 'player') return;
           const occupant = current.units.find((u) => u.alive && u.faction === 'alien' && u.x === x && u.y === y);
           const visible = current.visible[y * current.map.w + x];
           const currentMode = modeRef.current;
@@ -69,7 +102,7 @@ export function BattleHud() {
         onUnitClick: (id) => {
           const state = useGame.getState();
           const current = state.battle;
-          if (!current) return;
+          if (!current || current.phase !== 'player') return;
           const unit = current.units.find((u) => u.id === id);
           if (!unit) return;
           if (unit.faction === 'alien') {
@@ -147,14 +180,24 @@ export function BattleHud() {
 
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ufo-deep/70 via-transparent to-ufo-deep/80" />
 
-      <div className="relative flex h-full flex-col">
-        <header className="flex items-center gap-2 border-b border-ufo-line/70 bg-ufo-deep/80 px-3 py-1 backdrop-blur-sm">
+      {/* Обёртка не перехватывает тапы: карта под ней должна получать pointer-события. */}
+      <div className="pointer-events-none relative flex h-full flex-col">
+        <header className="pointer-events-auto flex items-center gap-2 border-b border-ufo-line/70 bg-ufo-deep/80 px-3 py-1 backdrop-blur-sm">
           <span className="text-[11px] font-semibold tracking-wide text-ufo-text" data-testid="battle-mission">
             {battle.missionName}
           </span>
           <Tag>ход {battle.turn}</Tag>
           <Tag tone="danger">пришельцев: {aliensLeft}</Tag>
-          <Tag tone={battle.phase === 'player' ? 'accent' : 'warn'}>{battle.phase === 'player' ? 'ваш ход' : 'ход пришельцев'}</Tag>
+          <span
+            className={`relative overflow-hidden border px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.14em] ${
+              battle.phase === 'player'
+                ? 'border-ufo-accent/60 bg-ufo-accent/10 text-ufo-accent'
+                : 'ufo-pulse border-ufo-danger/70 bg-ufo-danger/15 text-ufo-danger'
+            }`}
+            data-testid="battle-phase"
+          >
+            {battle.phase === 'player' ? 'ваш ход' : 'ход пришельцев'}
+          </span>
           <div className="ml-auto flex gap-1">
             <Btn className="!min-h-[28px] !px-2 !text-[10px]" onClick={() => setPanel('dossier')} testId="battle-dossier">
               досье
@@ -181,11 +224,33 @@ export function BattleHud() {
               )}
             </div>
           )}
+          {banner && (
+            <div className="pointer-events-none absolute inset-x-0 top-1/3 z-20 flex justify-center">
+              <div
+                key={`${banner.text}-${battle.turn}`}
+                className={`ufo-turn-banner flex flex-col items-center gap-1 border-y px-8 py-2 backdrop-blur-sm ${
+                  banner.tone === 'alien'
+                    ? 'border-ufo-danger/60 bg-ufo-danger/10'
+                    : 'border-ufo-accent/50 bg-ufo-accent/10'
+                }`}
+                data-testid="turn-banner"
+              >
+                <span
+                  className={`text-[26px] font-bold uppercase leading-none tracking-[0.18em] ${
+                    banner.tone === 'alien' ? 'text-ufo-danger' : 'text-ufo-accent'
+                  }`}
+                >
+                  {banner.text}
+                </span>
+                <span className="text-[10px] uppercase tracking-[0.2em] text-ufo-dim">{banner.hint}</span>
+              </div>
+            </div>
+          )}
           <Toasts />
         </div>
 
         {/* HUD */}
-        <footer className="border-t border-ufo-line/80 bg-ufo-deep/90 backdrop-blur">
+        <footer className="pointer-events-auto border-t border-ufo-line/80 bg-ufo-deep/90 backdrop-blur">
           <div className="flex items-stretch gap-1.5 px-1.5 py-1.5">
             {/* Оружие */}
             <div className="ufo-panel-flat flex w-[104px] shrink-0 flex-col justify-between px-2 py-1.5" data-testid="hud-weapon">
@@ -199,7 +264,12 @@ export function BattleHud() {
                 <span className="text-[11px] text-ufo-dim">/{weapon?.ammo ?? 0}</span>
               </div>
               <div className="text-center font-mono text-[9px] text-ufo-dim">запас: {selected?.ammoReserve ?? 0}</div>
-              <Btn className="mt-1 w-full !min-h-[26px] !text-[9px]" onClick={reloadWeapon} testId="hud-reload">
+              <Btn
+                className="mt-1 w-full !min-h-[26px] !text-[9px]"
+                disabled={battle.phase !== 'player'}
+                onClick={reloadWeapon}
+                testId="hud-reload"
+              >
                 перезарядка
               </Btn>
             </div>
@@ -209,17 +279,25 @@ export function BattleHud() {
               <Btn
                 className="!min-h-[40px] !px-1 !text-[9px]"
                 active={mode === 'move'}
+                disabled={battle.phase !== 'player'}
                 onClick={() => activate('move')}
                 testId="hud-move"
               >
                 идти
               </Btn>
-              <Btn className="!min-h-[40px] !px-1 !text-[9px]" active={selected?.stance === 'crouch'} onClick={toggleStance} testId="hud-crouch">
+              <Btn
+                className="!min-h-[40px] !px-1 !text-[9px]"
+                active={selected?.stance === 'crouch'}
+                disabled={battle.phase !== 'player'}
+                onClick={toggleStance}
+                testId="hud-crouch"
+              >
                 присесть
               </Btn>
               <Btn
                 className="!min-h-[40px] !px-1 !text-[9px]"
                 active={mode === 'shoot-aimed'}
+                disabled={battle.phase !== 'player'}
                 onClick={() => activate('shoot-aimed')}
                 testId="hud-aim"
               >
@@ -228,6 +306,7 @@ export function BattleHud() {
               <Btn
                 className="!min-h-[40px] !px-1 !text-[9px]"
                 active={mode === 'shoot-snap'}
+                disabled={battle.phase !== 'player'}
                 onClick={() => activate('shoot-snap')}
                 testId="hud-shoot"
               >
@@ -236,7 +315,7 @@ export function BattleHud() {
               <Btn
                 className="!min-h-[40px] !px-1 !text-[9px]"
                 active={mode === 'grenade'}
-                disabled={!selected || selected.grenades <= 0}
+                disabled={battle.phase !== 'player' || !selected || selected.grenades <= 0}
                 onClick={() => activate('grenade')}
                 testId="hud-grenade"
               >
@@ -244,24 +323,30 @@ export function BattleHud() {
               </Btn>
               <Btn
                 className="!min-h-[40px] !px-1 !text-[9px]"
-                disabled={!selected || selected.medkits <= 0}
+                disabled={battle.phase !== 'player' || !selected || selected.medkits <= 0}
                 onClick={useMedkit}
                 testId="hud-medkit"
               >
                 аптечка
+              </Btn>
+              <Btn
+                className="!min-h-[40px] !px-1 !text-[9px]"
+                disabled={battle.phase !== 'player' || !selected}
+                onClick={() => selected && openLoadout(selected.id)}
+                testId="hud-loadout"
+              >
+                рюкзак
               </Btn>
               <Btn className="!min-h-[40px] !px-1 !text-[9px]" onClick={() => setPanel('squad')} testId="hud-squad">
                 отряд
               </Btn>
               <Btn
                 className="!min-h-[40px] !px-1 !text-[9px]"
-                disabled={!selected}
-                onClick={() => selected && openLoadout(selected.id)}
-                testId="hud-loadout"
+                variant="warm"
+                disabled={battle.phase !== 'player'}
+                onClick={() => void endTurn()}
+                testId="hud-end-turn"
               >
-                рюкзак
-              </Btn>
-              <Btn className="!min-h-[40px] !px-1 !text-[9px]" variant="warm" onClick={endTurn} testId="hud-end-turn">
                 конец хода
               </Btn>
             </div>
@@ -275,7 +360,15 @@ export function BattleHud() {
                       {selected.name}
                     </span>
                     <span className="ufo-label">{selected.stance === 'crouch' ? 'присел' : 'стоя'}</span>
-                    <span className="ml-auto font-mono text-[10px] text-ufo-dim">
+                    <button
+                      type="button"
+                      className="ml-auto border border-ufo-line/60 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-ufo-dim hover:border-ufo-accent/60 hover:text-ufo-accent"
+                      onClick={() => viewRef.current?.centerOn(selected.x, selected.y)}
+                      data-testid="hud-center"
+                    >
+                      к бойцу
+                    </button>
+                    <span className="font-mono text-[10px] text-ufo-dim">
                       {selected.tu}/{selected.maxTu} TU
                     </span>
                   </div>
@@ -299,6 +392,15 @@ export function BattleHud() {
 
             {/* Отряд */}
             <div className="flex w-[124px] shrink-0 flex-col gap-0.5" data-testid="hud-squad-list">
+              <button
+                type="button"
+                onClick={nextSoldier}
+                disabled={battle.phase !== 'player'}
+                className="border border-ufo-accent/50 bg-ufo-accent/10 px-1 py-0.5 text-[9px] uppercase tracking-[0.1em] text-ufo-accent disabled:border-ufo-line/50 disabled:bg-transparent disabled:text-ufo-dim"
+                data-testid="hud-next"
+              >
+                следующий ▸
+              </button>
               {squad.map((unit) => (
                 <button
                   key={unit.id}

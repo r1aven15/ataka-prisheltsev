@@ -185,3 +185,28 @@ button {
 .ufo-rise {
   animation: ufo-rise 0.25s ease-out both;
 }
+
+/* Баннер смены хода: игрок видит, чей сейчас ход. */
+@keyframes ufo-turn-in {
+  0% { opacity: 0; transform: scale(0.92); letter-spacing: 0.5em; }
+  25% { opacity: 1; transform: scale(1); letter-spacing: 0.18em; }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.02); }
+}
+
+.ufo-turn-banner {
+  animation: ufo-turn-in 1.5s ease-out both;
+}
+
+@keyframes ufo-scan {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.ufo-scan::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(62, 230, 196, 0.28), transparent);
+  animation: ufo-scan 1.4s linear infinite;
+}

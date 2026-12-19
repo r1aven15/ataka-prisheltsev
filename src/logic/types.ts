@@ -99,6 +99,8 @@ export interface BattleState {
   fires: { x: number; y: number; turns: number }[];
   /** События последнего действия — 3D-сцена проигрывает по ним эффекты. */
   events: BattleEvent[];
+  /** Какой по счёту пришелец уже сходил в текущей фазе ИИ. */
+  alienCursor?: number;
 }
 
 export interface Soldier {

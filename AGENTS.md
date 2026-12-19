@@ -9,7 +9,7 @@
 - `npm run build` — `tsc --noEmit` + vite build в `dist/` (PWA, service worker).
 - `npm test` — типы + 50 юнит-тестов (`tests/unit`).
 - `npm run test:e2e` — Playwright, конфиг `playwright.config.ts`, preview на 4173, скриншоты в `docs/screenshots`.
-- `npm run android:apk` — сборка APK; результат копируется в `dist/android/app-debug.apk`.
+- `npm run android:apk` — сборка debug + release APK в `dist/android/` (`app-debug.apk`, `app-release.apk`).
 
 ## Сборка Android локально
 Нужны JDK 21 (Capacitor 7 требует 21) и Android SDK (platform 35, build-tools 34).
@@ -24,6 +24,17 @@ JDK 17 не подходит: `error: invalid source release: 21`.
 - `src/data/*.json` — контент (оружие, пришельцы, исследования, корабли); `registry.ts` валидирует ссылки.
 
 ## Правила, выученные на практике
+- **Оверлеи HUD не должны перехватывать указатель.** Обёртка интерфейса поверх canvas — `pointer-events-none`,
+  `pointer-events-auto` только на header/footer/панелях. Иначе тапы не доходят до сцены: движение, выбор
+  бойца, стрельба и панорама «не работают» (баг 1.0, ловится тестом «камера тянется, бойцы переключаются»).
+- Ход пришельцев в сторе асинхронный (`store.endTurn()` — Promise, шаги `beginAlienTurn`/`alienTurnStep`/
+  `finishAlienTurn`, пауза `alienDelayMs`). В тестах его нужно `await`, а `alienDelayMs` ставить 0.
+- Логический `endTurn(state)` из `src/logic/battle.ts` остаётся синхронным — на нём юнит-тесты.
+- e2e-бой должен быть детерминированным: фиксируем `seed` и стартуем миссию в одном `page.evaluate`,
+  иначе таймер геоскейпа сдвигает время и зерно боя.
+- APK: ключ подписи лежит в `android/keystore.properties` + `*.jks` (оба в .gitignore), в CI ключ
+  генерируется одноразово. Release и debug подписаны разными ключами — на телефоне нужно удалить старую сборку.
+- Внутри Capacitor service worker не регистрируем (`Capacitor.isNativePlatform()`): ресурсы и так в assets.
 - Логика боя должна быть завершаемой: ИИ обязан идти по частичному пути (`reachable` + ближайшая к цели клетка),
   иначе бой зависает, если цель дальше запаса TU.
 - Патруль ИИ — только соседние клетки, иначе пришельцы «телепортируются» сквозь стены.

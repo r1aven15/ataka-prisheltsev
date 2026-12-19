@@ -12,8 +12,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "android:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug && mkdir -p ../dist/android && cp app/build/outputs/apk/debug/app-debug.apk ../dist/android/app-debug.apk && cd .. && npm run apk:publish",
-    "apk:publish": "mkdir -p dist/download && cp dist/android/app-debug.apk dist/download/app-debug.apk"
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug assembleRelease && mkdir -p ../dist/android && cp app/build/outputs/apk/debug/app-debug.apk ../dist/android/app-debug.apk && cp app/build/outputs/apk/release/app-release.apk ../dist/android/app-release.apk && cd .. && npm run apk:publish",
+    "apk:publish": "mkdir -p dist/download && cp dist/android/app-release.apk dist/download/app-release.apk && cp dist/android/app-debug.apk dist/download/app-debug.apk",
+    "android:release": "npm run android:apk"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
