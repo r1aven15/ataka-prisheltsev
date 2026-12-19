@@ -182,27 +182,52 @@ test('полный бой до победы: ИИ пришельцев наст�
   await page.goto('/');
   await page.waitForTimeout(2500);
   await page.getByTestId('menu-new-game').click();
-  await page.waitForTimeout(1200);
-  await page.getByTestId('geo-start-mission').click();
+  await page.waitForTimeout(800);
+  // Фиксированное зерно и старт миссии в одном такте: бой воспроизводим в CI.
+  await page.evaluate(() => {
+    const store = (window as unknown as { __GAME__: { setState: (s: { seed: number }) => void; getState: () => any } }).__GAME__;
+    store.setState({ seed: 555 });
+    store.getState().startMission();
+  });
   await page.waitForTimeout(2500);
 
   const result = await page.evaluate(async () => {
     const store = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__;
     const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const reach = (battle: any, unit: any) => {
+    const steps = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1]
+    ];
+    const fieldFrom = (battle: any, x: number, y: number) => {
+      const { w, h, tiles } = battle.map;
+      const dist = new Map<number, number>([[y * w + x, 0]]);
+      const queue = [[x, y]];
+      while (queue.length) {
+        const [cx, cy] = queue.shift()!;
+        const base = dist.get(cy * w + cx)!;
+        for (const [dx, dy] of steps) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          if (tiles[ny * w + nx].object) continue;
+          const key = ny * w + nx;
+          if (dist.has(key)) continue;
+          dist.set(key, base + 1);
+          queue.push([nx, ny]);
+        }
+      }
+      return dist;
+    };
+    const reachable = (battle: any, unit: any) => {
       const { w, h, tiles } = battle.map;
       const start = { x: unit.x, y: unit.y, cost: 0 };
-      const best = new Map<number, { x: number; y: number; cost: number }>();
-      best.set(start.y * w + start.x, start);
+      const best = new Map<number, { x: number; y: number; cost: number }>([[start.y * w + start.x, start]]);
       const queue = [start];
       while (queue.length) {
         const cur = queue.shift()!;
-        for (const [dx, dy] of [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1]
-        ]) {
+        for (const [dx, dy] of steps) {
           const x = cur.x + dx;
           const y = cur.y + dy;
           if (x < 0 || y < 0 || x >= w || y >= h) continue;
@@ -215,7 +240,7 @@ test('полный бой до победы: ИИ пришельцев наст�
           queue.push({ x, y, cost });
         }
       }
-      return [...best.values()];
+      return best;
     };
 
     for (let turn = 0; turn < 25; turn++) {
@@ -229,9 +254,7 @@ test('полный бой до победы: ИИ пришельцев наст�
         store.getState().selectUnit(me.id);
         const aliens = battle.units.filter((u: any) => u.faction === 'alien' && u.alive);
         if (!aliens.length) break;
-        const target = [...aliens].sort(
-          (a: any, c: any) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(c.x - me.x, c.y - me.y)
-        )[0];
+        const target = aliens[0];
         let shots = 0;
         while (shots < 4) {
           const current = store.getState().battle;
@@ -240,27 +263,28 @@ test('полный бой до победы: ИИ пришельцев наст�
           if (!current.units.find((u: any) => u.id === target.id)?.alive) break;
           store.getState().shootAt(target.id, 'snap');
           shots++;
-          await sleep(15);
+          await sleep(10);
         }
         if (shots > 0) continue;
+        const dist = fieldFrom(store.getState().battle, target.x, target.y);
         let best: { x: number; y: number } | null = null;
-        let bestDistance = Math.hypot(me.x - target.x, me.y - target.y);
-        for (const tile of reach(store.getState().battle, me)) {
-          const d = Math.hypot(tile.x - target.x, tile.y - target.y);
-          if (d < bestDistance - 0.5) {
+        let bestDistance = dist.get(me.y * battle.map.w + me.x) ?? Number.MAX_SAFE_INTEGER;
+        for (const [key, node] of reachable(store.getState().battle, me)) {
+          const d = dist.get(key);
+          if (d !== undefined && d < bestDistance) {
             bestDistance = d;
-            best = tile;
+            best = node;
           }
         }
         if (best) {
-          store.getState().moveTo(best);
-          await sleep(30);
+          store.getState().moveTo({ x: best.x, y: best.y });
+          await sleep(20);
         }
       }
       const current = store.getState().battle;
       if (!current || current.outcome !== 'ongoing') break;
       store.getState().endTurn();
-      await sleep(50);
+      await sleep(30);
     }
 
     const final = store.getState().battle;
