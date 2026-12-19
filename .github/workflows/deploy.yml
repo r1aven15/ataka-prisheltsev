@@ -60,7 +60,9 @@ jobs:
       - name: APK рядом с игрой (зеркало)
         run: |
           mkdir -p dist/download
-          cp /tmp/apk/dist/android/*.apk dist/download/
+          # upload-artifact сохраняет общий префикс путей по-разному — ищем файлы рекурсивно.
+          find /tmp/apk -name '*.apk' -exec cp {} dist/download/ \;
+          ls -l dist/download
           (cd dist/download && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/configure-pages@v5
         with:
