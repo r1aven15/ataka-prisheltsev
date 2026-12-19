@@ -72,7 +72,7 @@ function Minimap({ battle, onJump }: { battle: NonNullable<ReturnType<typeof use
         const y = Math.floor(((event.clientY - rect.top) / rect.height) * battle.map.h);
         onJump(x, y);
       }}
-      className="absolute right-1.5 top-9 z-10 border border-ufo-line/70 bg-ufo-deep/70 md:right-2 md:top-10"
+      className="absolute right-1.5 top-[74px] z-10 border border-ufo-line/70 bg-ufo-deep/70 sm:top-9 md:right-2 md:top-10"
       style={{ width: 88, height: 88, imageRendering: 'pixelated' }}
       data-testid="battle-minimap"
     />
@@ -250,15 +250,20 @@ export function BattleHud() {
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ufo-deep/70 via-transparent to-ufo-deep/80" />
 
       <Minimap battle={battle} onJump={(x, y) => viewRef.current?.centerOn(x, y)} />
+      <Toasts />
 
       {/* Обёртка не перехватывает тапы: карта под ней должна получать pointer-события. */}
       <div className="pointer-events-none relative flex h-full flex-col">
-        <header className="pointer-events-auto flex items-center gap-2 border-b border-ufo-line/70 bg-ufo-deep/80 px-3 py-1 backdrop-blur-sm">
-          <span className="text-[11px] font-semibold tracking-wide text-ufo-text" data-testid="battle-mission">
+        <header className="pointer-events-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-ufo-line/70 bg-ufo-deep/80 px-2 py-1 backdrop-blur-sm sm:px-3">
+          <span
+            className="max-w-[52vw] truncate text-[11px] font-semibold tracking-wide text-ufo-text sm:max-w-none"
+            data-testid="battle-mission"
+            title={battle.missionName}
+          >
             {battle.missionName}
           </span>
-          <Tag>ход {battle.turn}</Tag>
-          <Tag tone="danger">пришельцев: {aliensLeft}</Tag>
+          <Tag className="whitespace-nowrap">ход {battle.turn}</Tag>
+          <Tag tone="danger" className="whitespace-nowrap">пришельцев: {aliensLeft}</Tag>
           <span
             className={`relative overflow-hidden border px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.14em] ${
               battle.phase === 'player'
@@ -280,14 +285,18 @@ export function BattleHud() {
           >
             {battle.contact ? 'бой' : 'поиск'}
           </span>
-          <div className="ml-auto flex gap-1">
-            <MusicToggle />
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <span className="hidden sm:block">
+              <MusicToggle />
+            </span>
             <Btn className="!min-h-[28px] !px-2 !text-[10px]" onClick={() => setPanel('dossier')} testId="battle-dossier">
               досье
             </Btn>
-            <Btn className="!min-h-[28px] !px-2 !text-[10px]" onClick={() => setPanel('journal')} testId="battle-journal">
-              журнал
-            </Btn>
+            <div className="hidden sm:block">
+              <Btn className="!min-h-[28px] !px-2 !text-[10px]" onClick={() => setPanel('journal')} testId="battle-journal">
+                журнал
+              </Btn>
+            </div>
             <Btn className="!min-h-[28px] !px-2 !text-[10px]" variant="danger" onClick={retreat} testId="battle-retreat">
               отход
             </Btn>
@@ -329,14 +338,16 @@ export function BattleHud() {
               </div>
             </div>
           )}
-          <Toasts />
         </div>
 
         {/* HUD */}
         <footer className="pointer-events-auto border-t border-ufo-line/80 bg-ufo-deep/90 backdrop-blur">
-          <div className="flex items-stretch gap-1.5 px-1.5 py-1.5">
+          <div className="flex flex-wrap items-stretch gap-1.5 px-1.5 py-1.5 sm:flex-nowrap">
             {/* Оружие */}
-            <div className="ufo-panel-flat flex w-[104px] shrink-0 flex-col justify-between px-2 py-1.5" data-testid="hud-weapon">
+            <div
+              className="ufo-panel-flat order-2 flex w-[84px] shrink-0 flex-col justify-between px-1.5 py-1.5 sm:order-1 sm:w-[104px] sm:px-2"
+              data-testid="hud-weapon"
+            >
               <div>
                 <div className="ufo-label">оружие</div>
                 <div className="truncate text-[11px] text-ufo-text">{weapon?.short ?? '—'}</div>
@@ -353,12 +364,13 @@ export function BattleHud() {
                 onClick={reloadWeapon}
                 testId="hud-reload"
               >
-                перезарядка
+                <span className="sm:hidden">заряд</span>
+                <span className="hidden sm:inline">перезарядка</span>
               </Btn>
             </div>
 
             {/* Действия */}
-            <div className="grid w-[236px] shrink-0 grid-cols-3 gap-1">
+            <div className="order-3 grid min-w-0 flex-1 grid-cols-3 gap-1 sm:order-2 sm:w-[236px] sm:flex-none">
               <Btn
                 className="!min-h-[40px] !px-1 !text-[9px]"
                 active={mode === 'move'}
@@ -442,7 +454,10 @@ export function BattleHud() {
             </div>
 
             {/* Карточка бойца */}
-            <div className="ufo-panel-flat flex min-w-0 flex-1 flex-col justify-between px-2 py-1.5" data-testid="hud-unit">
+            <div
+              className="ufo-panel-flat order-1 flex w-full min-w-0 flex-col justify-between px-2 py-1.5 sm:order-3 sm:w-auto sm:flex-1"
+              data-testid="hud-unit"
+            >
               {selected ? (
                 <>
                   <div className="flex items-baseline gap-2">
@@ -481,12 +496,15 @@ export function BattleHud() {
             </div>
 
             {/* Отряд */}
-            <div className="flex w-[124px] shrink-0 flex-col gap-0.5" data-testid="hud-squad-list">
+            <div
+              className="order-4 flex w-full shrink-0 flex-row flex-wrap gap-0.5 sm:w-[124px] sm:flex-col sm:flex-nowrap"
+              data-testid="hud-squad-list"
+            >
               <button
                 type="button"
                 onClick={nextSoldier}
                 disabled={battle.phase !== 'player'}
-                className="border border-ufo-accent/50 bg-ufo-accent/10 px-1 py-0.5 text-[9px] uppercase tracking-[0.1em] text-ufo-accent disabled:border-ufo-line/50 disabled:bg-transparent disabled:text-ufo-dim"
+                className="border border-ufo-accent/50 bg-ufo-accent/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-ufo-accent disabled:border-ufo-line/50 disabled:bg-transparent disabled:text-ufo-dim"
                 data-testid="hud-next"
               >
                 следующий ▸
@@ -496,7 +514,7 @@ export function BattleHud() {
                   key={unit.id}
                   type="button"
                   onClick={() => selectUnit(unit.id)}
-                  className={`flex items-center gap-1 border px-1 py-0.5 text-left ${
+                  className={`flex flex-1 items-center gap-1 border px-1 py-0.5 text-left sm:flex-none ${
                     battle.selectedId === unit.id
                       ? 'border-ufo-accent bg-ufo-accent/10'
                       : unit.alive

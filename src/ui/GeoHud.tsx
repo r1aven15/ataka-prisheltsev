@@ -74,18 +74,22 @@ export function GeoHud() {
       <div ref={containerRef} className="absolute inset-0" data-testid="geo-globe" />
 
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-ufo-deep via-transparent to-ufo-deep/70" />
+      {/* Всплывающие сообщения вне панелей с backdrop-filter: иначе fixed считается от них. */}
+      <Toasts />
 
       <div className="relative flex h-full flex-col">
         {/* Верхняя строка */}
-        <header className="flex items-center gap-3 border-b border-ufo-line/70 bg-ufo-deep/80 px-3 py-1.5 backdrop-blur-sm">
-          <span className="text-[12px] font-bold tracking-[0.18em] text-ufo-accent">АТАКА ПРИШЕЛЬЦЕВ</span>
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-ufo-line/70 bg-ufo-deep/80 px-3 py-1.5 backdrop-blur-sm">
+          <span className="text-[11px] font-bold tracking-[0.14em] text-ufo-accent sm:text-[12px] sm:tracking-[0.18em]">
+            АТАКА ПРИШЕЛЬЦЕВ
+          </span>
           <span className="hidden font-mono text-[11px] text-ufo-text/80 sm:block" data-testid="geo-clock">
             {formatDate(geo.time)}
           </span>
           <span className="font-mono text-[11px] text-ufo-warm" data-testid="geo-money">
             ${Math.round(geo.money)}
           </span>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             {SPEEDS.map((option) => (
               <button
                 key={option.label}
@@ -113,7 +117,7 @@ export function GeoHud() {
                 <span className="text-[11px] text-ufo-text">{geo.base.name}</span>
                 <Tag tone="accent">онлайн</Tag>
               </div>
-              <div className="mt-1 grid grid-cols-2 gap-x-2">
+              <div className="mt-1 grid grid-cols-1 gap-x-2 sm:grid-cols-2">
                 <Stat label="Учёные" value={geo.scientists} />
                 <Stat label="Инженеры" value={geo.engineers} />
                 <Stat label="Бойцы" value={squadReady} />
@@ -205,17 +209,23 @@ export function GeoHud() {
 
         {/* Нижняя панель */}
         <footer className="relative flex items-center gap-2 border-t border-ufo-line/70 bg-ufo-deep/85 px-3 py-2 backdrop-blur-sm">
-          <Toasts />
-          <Btn variant="accent" className="!h-11 !px-4 !text-[12px]" onClick={startMission} testId="geo-start-mission">
+          <Btn
+            variant="accent"
+            className="!h-11 whitespace-nowrap !px-2.5 !text-[11px] sm:!px-4 sm:!text-[12px]"
+            onClick={startMission}
+            testId="geo-start-mission"
+          >
             ▸ Вылет на задание
           </Btn>
-          <Btn className="!h-11" onClick={() => setPanel('soldiers')} testId="geo-squad">
+          <Btn className="!h-11 whitespace-nowrap !px-2 !text-[11px] sm:!px-3 sm:!text-[12px]" onClick={() => setPanel('soldiers')} testId="geo-squad">
             Отряд · {squadReady}
           </Btn>
-          <Btn className="!h-11" onClick={() => setPanel('research')} testId="geo-research-quick">
-            Наука
-          </Btn>
-          <div className="ml-auto flex items-center gap-3 font-mono text-[10px] text-ufo-dim">
+          <div className="hidden sm:block">
+            <Btn className="!h-11" onClick={() => setPanel('research')} testId="geo-research-quick">
+              Наука
+            </Btn>
+          </div>
+          <div className="ml-auto hidden items-center gap-3 font-mono text-[10px] text-ufo-dim md:flex">
             <MusicToggle />
             <span>миссий: {geo.stats.missions}</span>
             <span>побед: {geo.stats.wins}</span>

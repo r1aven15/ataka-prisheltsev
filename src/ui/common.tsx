@@ -59,8 +59,9 @@ export function Panel({
     <section className={`ufo-panel ufo-rise flex flex-col ${className}`} data-testid={testId}>
       <header className="flex items-center gap-3 border-b border-ufo-line/70 px-3 py-2">
         <h2 className="ufo-title truncate">{title}</h2>
-        {subtitle && <span className="ufo-label truncate">{subtitle}</span>}
-        <div className="ml-auto flex items-center gap-2">
+        {/* Подзаголовок уступает место заголовку на узких экранах телефонов. */}
+        {subtitle && <span className="ufo-label hidden truncate sm:inline">{subtitle}</span>}
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {actions}
           {onClose && (
             <button
@@ -121,9 +122,9 @@ export function Bar({
 
 export function Stat({ label, value, accent = false }: { label: string; value: ReactNode; accent?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-2">
-      <span className="ufo-label">{label}</span>
-      <span className={`font-mono text-[11px] ${accent ? 'text-ufo-accent' : 'text-ufo-text/90'}`}>{value}</span>
+    <div className="flex min-w-0 items-baseline justify-between gap-1">
+      <span className="ufo-label min-w-0 truncate">{label}</span>
+      <span className={`shrink-0 font-mono text-[11px] ${accent ? 'text-ufo-accent' : 'text-ufo-text/90'}`}>{value}</span>
     </div>
   );
 }
@@ -133,7 +134,7 @@ export function Toasts() {
   const clear = useGame((s) => s.clearToasts);
   if (!toasts.length) return null;
   return (
-    <div className="pointer-events-none fixed left-1/2 top-11 z-40 flex -translate-x-1/2 flex-col items-center gap-1">
+    <div className="pointer-events-none fixed left-1/2 top-[84px] z-40 flex w-[92vw] max-w-[420px] -translate-x-1/2 flex-col items-center gap-1 sm:top-11">
       {toasts.map((toast) => (
         <button
           key={toast.id}
@@ -178,7 +179,15 @@ export function MusicToggle({ className = '' }: { className?: string }) {
   );
 }
 
-export function Tag({ children, tone = 'default' }: { children: ReactNode; tone?: 'default' | 'accent' | 'warn' | 'danger' }) {
+export function Tag({
+  children,
+  tone = 'default',
+  className = ''
+}: {
+  children: ReactNode;
+  tone?: 'default' | 'accent' | 'warn' | 'danger';
+  className?: string;
+}) {
   const toneClass =
     tone === 'accent'
       ? 'border-ufo-accent/60 text-ufo-accent'
@@ -187,5 +196,9 @@ export function Tag({ children, tone = 'default' }: { children: ReactNode; tone?
         : tone === 'danger'
           ? 'border-ufo-danger/60 text-ufo-danger'
           : 'border-ufo-line2 text-ufo-dim';
-  return <span className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${toneClass}`}>{children}</span>;
+  return (
+    <span className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${toneClass} ${className}`}>
+      {children}
+    </span>
+  );
 }
