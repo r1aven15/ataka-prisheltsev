@@ -3,6 +3,8 @@
 export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0';
 export const RELEASES_API = 'https://api.github.com/repos/r1aven15/ataka-prisheltsev/releases/latest';
 export const APK_URL = 'https://github.com/r1aven15/ataka-prisheltsev/releases/latest/download/app-release.apk';
+/** Зеркало на GitHub Pages: без редиректов на CDN релизов, качается заметно стабильнее. */
+export const APK_MIRROR_URL = 'https://r1aven15.github.io/ataka-prisheltsev/download/app-release.apk';
 
 export interface UpdateInfo {
   current: string;
@@ -45,7 +47,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> 
       current: APP_VERSION,
       latest,
       hasUpdate: compareVersions(latest, APP_VERSION) > 0,
-      url: asset?.browser_download_url ?? APK_URL,
+      url: asset?.browser_download_url ?? APK_MIRROR_URL,
       notes: (data.body ?? '').split('\n').slice(0, 6).join('\n'),
       publishedAt: data.published_at ?? ''
     };

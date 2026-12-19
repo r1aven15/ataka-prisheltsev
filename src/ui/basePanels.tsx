@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { registry } from '../logic/registry';
 import { UPGRADES, bestReadyAircraft, productionCatalog, radarRange, shipDamage } from '../logic/geoscape';
-import { APP_VERSION, checkForUpdate, openExternal, type UpdateInfo } from '../logic/updater';
+import { APK_MIRROR_URL, APP_VERSION, checkForUpdate, openExternal, type UpdateInfo } from '../logic/updater';
 import { useGame } from '../store/gameStore';
 import { Bar, Btn, Divider, Panel, Stat, Tag } from './common';
 
@@ -253,14 +253,18 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
             </div>
             {info.notes && <p className="mt-1 line-clamp-4 whitespace-pre-line text-[9.5px] leading-snug text-ufo-dim">{info.notes}</p>}
             {info.hasUpdate && (
-              <Btn variant="warm" className="mt-2 w-full !h-10" onClick={() => openExternal(info.url)} testId="download-update">
-                Скачать APK
-              </Btn>
-            )}
-            {info.hasUpdate && (
-              <p className="mt-1 text-[9px] leading-snug text-ufo-dim">
-                Скачайте файл и откройте его: Android предложит обновить приложение. Данные сохранения останутся.
-              </p>
+              <>
+                <Btn variant="warm" className="mt-2 w-full !h-10" onClick={() => openExternal(info.url)} testId="download-update">
+                  Скачать APK
+                </Btn>
+                <Btn className="mt-1 w-full !h-9" onClick={() => openExternal(APK_MIRROR_URL)} testId="download-mirror">
+                  Зеркало (если не качается)
+                </Btn>
+                <p className="mt-1 text-[9px] leading-snug text-ufo-dim">
+                  Скачайте файл и откройте его: Android предложит обновить приложение. Данные сохранения останутся.
+                  Если установка зависла — сначала удалите старую версию: у прежних сборок был другой ключ подписи.
+                </p>
+              </>
             )}
           </div>
         )}
