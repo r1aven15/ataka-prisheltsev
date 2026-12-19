@@ -10,6 +10,7 @@ export function ResearchPanel({ onClose }: { onClose: () => void }) {
   const geo = useGame((s) => s.geo);
   const research = useGame((s) => s.research);
   const available = availableResearch(geo);
+  const locked = registry.get().research.filter((node) => !available.includes(node) && !geo.completedResearch.includes(node.id));
   const current = geo.research ? registry.researchNode(geo.research.id) : null;
 
   return (
@@ -44,7 +45,9 @@ export function ResearchPanel({ onClose }: { onClose: () => void }) {
           <div key={node.id} className="border border-ufo-line/70 bg-black/30 p-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] text-ufo-text">{node.name}</span>
-              <span className="font-mono text-[10px] text-ufo-warm">${node.price ?? 0}</span>
+              <span className="shrink-0 font-mono text-[10px] text-ufo-warm">
+                ${node.price ?? 0} · {Math.round(node.cost)} оч.
+              </span>
             </div>
             <p className="mt-1 text-[10px] leading-snug text-ufo-dim">{node.dossier}</p>
             {node.requiresItems && Object.keys(node.requiresItems).length > 0 && (
@@ -67,7 +70,7 @@ export function ResearchPanel({ onClose }: { onClose: () => void }) {
                 testId={`research-${node.id}`}
                 title={researchBlocker(geo, node) ?? 'Начать исследование'}
               >
-                {Math.round(node.cost)} оч.
+                Изучить
               </Btn>
             </div>
             {researchBlocker(geo, node) && (
@@ -76,6 +79,26 @@ export function ResearchPanel({ onClose }: { onClose: () => void }) {
           </div>
         ))}
       </div>
+      {locked.length > 0 && (
+        <>
+          <div className="ufo-label mb-1 mt-3">Заблокировано деревом</div>
+          <div className="space-y-1">
+            {locked.map((node) => (
+              <div key={node.id} className="border border-ufo-line/40 bg-black/20 p-2 opacity-70">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-ufo-dim">{node.name}</span>
+                  <span className="shrink-0 font-mono text-[9.5px] text-ufo-dim">
+                    ${node.price ?? 0} · {Math.round(node.cost)} оч.
+                  </span>
+                </div>
+                <p className="mt-0.5 font-mono text-[9px] text-ufo-dim">
+                  требует: {node.requires.map((id) => registry.researchNode(id)?.name ?? id).join(', ')}
+                </p>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </Panel>
   );
 }

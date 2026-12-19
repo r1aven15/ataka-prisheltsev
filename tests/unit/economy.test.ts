@@ -1,6 +1,7 @@
 /** Экономика базы: исследования за деньги, склад трофеев, мастерская, ангар, спутники. */
 import { describe, expect, it } from 'vitest';
 import {
+  advanceTime,
   applyBattleReport,
   bestReadyAircraft,
   buyAircraft,
@@ -68,6 +69,28 @@ describe('мастерская', () => {
     expect(next.production?.itemId).toBe(laser.id);
     expect(next.money).toBe(5000 - laser.cost);
     expect(base.money).toBeGreaterThan(0);
+  });
+});
+
+describe('производство и исследования во времени', () => {
+  it('мастерская выдаёт заказанный предмет, а не первый в списке', () => {
+    const laser = registry.get().weapons.find((w) => w.tier >= 1)!;
+    const geo = geoWith({ money: 5000, completedResearch: ['xeno_biology', 'laser_theory'], engineers: 12 });
+    const started = startProduction(geo, laser.id);
+    const done = advanceTime(started, 600);
+    expect(done.production).toBeNull();
+    expect(done.storage[laser.id]).toBe((geo.storage[laser.id] ?? 0) + 1);
+    expect(done.storage.grenade).toBe(geo.storage.grenade);
+    expect(done.log.some((line) => line.includes('Мастерская выпустила'))).toBe(true);
+  });
+
+  it('исследование завершается и попадает в изученные', () => {
+    const geo = geoWith({ money: 5000, scientists: 20 });
+    const node = registry.researchNode('xeno_biology')!;
+    const started = startResearch(geo, node.id);
+    const done = advanceTime(started, 600);
+    expect(done.research).toBeNull();
+    expect(done.completedResearch).toContain(node.id);
   });
 });
 

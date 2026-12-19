@@ -24,8 +24,11 @@ function Minimap({ battle, onJump }: { battle: NonNullable<ReturnType<typeof use
     const size = canvas.width;
     const cell = size / Math.max(map.w, map.h);
     ctx.clearRect(0, 0, size, size);
-    ctx.fillStyle = 'rgba(3, 10, 12, 0.9)';
+    // Вся карта видна силуэтом, неразведанные клетки — тёмные.
+    ctx.fillStyle = '#07100f';
     ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#0e1e1c';
+    ctx.fillRect(0, 0, map.w * cell, map.h * cell);
 
     for (let y = 0; y < map.h; y++) {
       for (let x = 0; x < map.w; x++) {
