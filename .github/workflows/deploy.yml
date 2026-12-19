@@ -121,12 +121,15 @@ jobs:
           path: |
             dist/android/app-release.apk
             dist/android/app-debug.apk
+      - name: Версия сборки
+        id: version
+        run: echo "value=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Публикация в Release
         if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: АТАКА ПРИШЕЛЬЦЕВ ${{ github.ref_name }}
+          name: АТАКА ПРИШЕЛЬЦЕВ ${{ steps.version.outputs.value }}
           make_latest: true
           files: |
             dist/android/app-release.apk

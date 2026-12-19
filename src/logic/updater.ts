@@ -36,7 +36,9 @@ export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> 
     const response = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } });
     if (!response.ok) return { error: `GitHub ответил ${response.status}. Проверьте связь и повторите.` };
     const data = (await response.json()) as { tag_name?: string; name?: string; body?: string; published_at?: string; assets?: { name: string; browser_download_url: string }[] };
-    const latest = (data.tag_name ?? data.name ?? '').replace(/^v/i, '');
+    // Тег релиза может быть «latest» — тогда номер берём из названия («АТАКА ПРИШЕЛЬЦЕВ 1.3.0»).
+    const tag = (data.tag_name ?? '').replace(/^v/i, '');
+    const latest = /^\d/.test(tag) ? tag : (/(\d+\.\d+(?:\.\d+)?)/.exec(data.name ?? '')?.[1] ?? '');
     if (!latest) return { error: 'В релизе нет номера версии.' };
     const asset = data.assets?.find((a) => a.name === 'app-release.apk') ?? data.assets?.find((a) => a.name.endsWith('.apk'));
     return {
