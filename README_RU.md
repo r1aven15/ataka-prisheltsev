@@ -51,7 +51,7 @@ npm run preview      # предпросмотр собранной PWA
 
 ```bash
 npm test             # tsc + vitest (50 юнит-тестов логики)
-npm run test:e2e     # Playwright: меню → глобус → бой → ход → результат
+npm run test:e2e     # Playwright: меню → глобус → бой → ход → результат, сохранение, 20:9, бой до победы
 ```
 
 Скриншоты прогонов сохраняются в `docs/screenshots/`.
@@ -90,6 +90,8 @@ CI (`.github/workflows/deploy.yml`) собирает то же самое на �
 
 `vite-plugin-pwa` генерирует манифест и service worker: приложение кеширует все ресурсы и запускается
 без сети. Установка: откройте сайт в Chrome → «Добавить на главный экран».
+
+Живая версия: **https://r1aven15.github.io/ataka-prisheltsev/** (деплой из `main` через GitHub Actions).
 
 ## Архитектура
 
