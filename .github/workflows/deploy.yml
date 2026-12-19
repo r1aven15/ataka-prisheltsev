@@ -39,7 +39,8 @@ jobs:
 
   pages:
     name: Публикация PWA на GitHub Pages
-    needs: test
+    # Ждём сборку APK: зеркало должно отдавать тот же файл, что и релиз.
+    needs: [test, android]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -50,17 +51,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Отложить APK (сборка очищает dist)
-        run: |
-          mkdir -p /tmp/apk
-          cp dist/android/*.apk /tmp/apk/
-          ls -l /tmp/apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: /tmp/apk
       - run: npm ci
       - run: npm run build
       - name: APK рядом с игрой (зеркало)
         run: |
           mkdir -p dist/download
-          cp /tmp/apk/*.apk dist/download/
+          cp /tmp/apk/dist/android/*.apk dist/download/
           (cd dist/download && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/configure-pages@v5
         with:
