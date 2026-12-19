@@ -2,6 +2,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { idx, tileAt } from '../logic/grid';
+const PICKUP_COLORS: Record<string, number> = {
+  stim: 0x64ff9b,
+  adrenaline: 0xffd166,
+  focus: 0x8be9fd,
+  medkit: 0x9ef0ff,
+  alloy: 0xc9d6e3,
+  elerium: 0x5ea9ff
+};
+
 import type { BattleEvent, BattleState, GroundKind, Tile } from '../logic/types';
 import { SceneEngine } from './engine';
 import { Fx } from './fx';
@@ -45,7 +54,7 @@ const tileTop = (tile: Tile | null): number => (tile ? 0.18 + tile.height * LEVE
 export class BattleView {
   private engine: SceneEngine;
   private fx: Fx;
-  private terrainParts: { mesh: THREE.Mesh; tiles: number[]; base: Float32Array }[] = [];
+  private terrainParts: { mesh: THREE.Mesh; tiles: number[]; base: Float32Array; factors: Float32Array }[] = [];
   private mapSize = { w: 0, h: 0 };
   private unitViews = new Map<string, UnitView>();
   private objects: { mesh: THREE.InstancedMesh; tiles: number[]; matrices: THREE.Matrix4[] }[] = [];
@@ -135,10 +144,13 @@ export class BattleView {
     if (!this.terrainParts.length || this.mapSize.w !== state.map.w || this.mapSize.h !== state.map.h) {
       this.buildTerrain(state);
       this.centerCamera(state);
+      const first = state.units.find((u) => u.id === state.selectedId) ?? state.units.find((u) => u.faction === 'xcom');
+      if (first) this.focusUnit(first.id, false);
     }
     this.syncUnits(state);
     this.refreshVisibility(state);
     this.syncFires(state);
+    this.syncPickups(state);
     if (!this.lastFocusId) {
       // Первый кадр: не уводим камеру с центра карты.
       this.lastFocusId = state.selectedId;
@@ -205,9 +217,10 @@ export class BattleView {
       });
       const mesh = new THREE.Mesh(merged, material);
       mesh.receiveShadow = true;
-      mesh.castShadow = true;
+      // На большой карте тени от рельефа слишком дороги: объекты тень дают, земля — нет.
+      mesh.castShadow = group.tiles.length < 2500;
       this.engine.scene.add(mesh);
-      this.terrainParts.push({ mesh, tiles: group.tiles, base });
+      this.terrainParts.push({ mesh, tiles: group.tiles, base, factors: new Float32Array(group.tiles.length).fill(-1) });
     }
 
     const ground = new THREE.Mesh(
@@ -409,14 +422,18 @@ export class BattleView {
     for (const part of this.terrainParts) {
       const attr = part.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
       const array = attr.array as Float32Array;
+      let dirty = false;
       part.tiles.forEach((tileIndex, tileOrder) => {
         const factor = visible[tileIndex] ? 1 : explored[tileIndex] ? 0.5 : 0.16;
+        if (part.factors[tileOrder] === factor) return;
+        part.factors[tileOrder] = factor;
+        dirty = true;
         const start = tileOrder * 24 * 3;
         for (let v = 0; v < 24 * 3; v++) {
           array[start + v] = part.base[start + v] * factor;
         }
       });
-      attr.needsUpdate = true;
+      if (dirty) attr.needsUpdate = true;
     }
 
     for (const obj of this.objects) {
@@ -461,6 +478,39 @@ export class BattleView {
   }
 
   private firesCache = new Set<string>();
+
+  private pickupViews = new Map<string, THREE.Mesh>();
+
+  /** Светящиеся кристаллы артефактов; подобранные исчезают. */
+  private syncPickups(state: BattleState) {
+    const seen = new Set<string>();
+    for (const pickup of state.pickups) {
+      seen.add(pickup.id);
+      let mesh = this.pickupViews.get(pickup.id);
+      if (!mesh) {
+        const color = PICKUP_COLORS[pickup.kind];
+        const geo = new THREE.OctahedronGeometry(0.26, 0);
+        const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.3, metalness: 0.4 });
+        mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(
+          pickup.x - state.map.w / 2 + 0.5,
+          tileTop(tileAt(state.map, pickup.x, pickup.y)) + 0.42,
+          pickup.y - state.map.h / 2 + 0.5
+        );
+        this.engine.scene.add(mesh);
+        this.pickupViews.set(pickup.id, mesh);
+      }
+      const explored = state.explored[idx(state.map, pickup.x, pickup.y)];
+      mesh.visible = !pickup.taken && Boolean(explored);
+    }
+    for (const [id, mesh] of this.pickupViews) {
+      if (seen.has(id)) continue;
+      this.engine.scene.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+      this.pickupViews.delete(id);
+    }
+  }
 
   /** Подсветка достижимых клеток мягкой заливкой. */
   setReachable(tiles: { x: number; y: number; cost: number }[] | null) {
@@ -574,7 +624,8 @@ export class BattleView {
     const size = Math.max(state.map.w, state.map.h);
     const vertical = (size * 0.62) / Math.tan((this.engine.camera.fov * Math.PI) / 360);
     const horizontal = (size * 0.62) / (Math.tan((this.engine.camera.fov * Math.PI) / 360) * aspect);
-    this.distance = THREE.MathUtils.clamp(Math.max(vertical, horizontal) * 0.6, 10, 40);
+    // На большой карте не отъезжаем на весь мир: показываем окрестности отряда.
+    this.distance = THREE.MathUtils.clamp(Math.max(vertical, horizontal) * 0.6, 12, 30);
     this.desiredDistance = this.distance;
   }
 
@@ -597,7 +648,7 @@ export class BattleView {
         this.fx.explosion(world(event.x, event.y, 0.25), event.radius);
       } else if (event.type === 'death') {
         this.fx.death(world(event.x, event.y, 0.5), event.faction);
-      } else if (event.type === 'heal') {
+      } else if (event.type === 'heal' || event.type === 'pickup') {
         this.fx.heal(world(event.x, event.y, 0.3));
       } else if (event.type === 'psionic') {
         this.fx.psionic(world(event.from.x, event.from.y, 1.1), world(event.to.x, event.to.y, 0.9));
@@ -617,6 +668,12 @@ export class BattleView {
     );
     this.engine.camera.position.copy(this.target).addScaledVector(dir, this.distance);
     this.engine.camera.lookAt(this.target);
+
+    for (const mesh of this.pickupViews.values()) {
+      if (!mesh.visible) continue;
+      mesh.rotation.y = elapsed * 1.6;
+      mesh.position.y += Math.sin(elapsed * 3 + mesh.position.x) * 0.0012;
+    }
 
     this.ring.rotation.z = elapsed * 0.9;
     const pulse = 1 + Math.sin(elapsed * 3) * 0.06;
@@ -641,7 +698,8 @@ export class BattleView {
     }
   };
 
-  private pick(clientX: number, clientY: number): { unitId?: string; tile?: { x: number; y: number } } {
+  /** Луч из экранной точки: юнит под курсором или клетка рельефа. */
+  pick(clientX: number, clientY: number): { unitId?: string; tile?: { x: number; y: number } } {
     const state = this.state;
     if (!state) return {};
     const rect = this.engine.renderer.domElement.getBoundingClientRect();
@@ -708,7 +766,7 @@ export class BattleView {
         const dist = Math.hypot(a.x - b.x, a.y - b.y);
         if (this.pinchStart > 0) {
           const ratio = this.pinchStart / Math.max(1, dist);
-          this.desiredDistance = THREE.MathUtils.clamp(this.pinchDistance * ratio, 8, 46);
+          this.desiredDistance = THREE.MathUtils.clamp(this.pinchDistance * ratio, 7, 95);
         }
         const midX = (a.x + b.x) / 2;
         const midY = (a.y + b.y) / 2;
@@ -749,7 +807,7 @@ export class BattleView {
 
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      this.desiredDistance = THREE.MathUtils.clamp(this.desiredDistance * (1 + event.deltaY * 0.0012), 8, 46);
+      this.desiredDistance = THREE.MathUtils.clamp(this.desiredDistance * (1 + event.deltaY * 0.0012), 7, 95);
     };
 
     element.addEventListener('pointerdown', onPointerDown);

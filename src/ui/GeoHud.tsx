@@ -1,12 +1,26 @@
 /** Стратегический экран: глобус, база, радар, перехват, панели управления. */
 import { useEffect, useRef, useState } from 'react';
 import { GlobeView } from '../game/globeView';
-import { formatDate } from '../logic/geoscape';
+import { formatDate, radarRange } from '../logic/geoscape';
 import { useGame } from '../store/gameStore';
 import { Btn, Panel, Stat, Tag, Toasts } from './common';
 import { DossierPanel, HelpPanel, JournalPanel, LoadoutPanel, ResearchPanel, ShipPanel, SoldiersPanel } from './panels';
+import { HangarPanel, StoragePanel, UpdatePanel, WorkshopPanel } from './basePanels';
 
-type PanelKind = 'research' | 'soldiers' | 'loadout' | 'dossier' | 'ship' | 'journal' | 'help' | 'base' | null;
+type PanelKind =
+  | 'research'
+  | 'soldiers'
+  | 'loadout'
+  | 'dossier'
+  | 'ship'
+  | 'journal'
+  | 'help'
+  | 'base'
+  | 'storage'
+  | 'workshop'
+  | 'hangar'
+  | 'update'
+  | null;
 
 const SPEEDS = [
   { label: '❚❚', value: 0 },
@@ -100,7 +114,7 @@ export function GeoHud() {
                 <Stat label="Учёные" value={geo.scientists} />
                 <Stat label="Инженеры" value={geo.engineers} />
                 <Stat label="Бойцы" value={squadReady} />
-                <Stat label="Радар" value="22°" />
+                <Stat label="Радар" value={`${radarRange(geo)}°`} />
               </div>
             </div>
 
@@ -146,24 +160,36 @@ export function GeoHud() {
           </div>
 
           {/* Правая колонка кнопок */}
-          <div className="ml-auto flex w-[142px] shrink-0 flex-col gap-1 p-2">
-            <Btn className="!justify-start !px-2 !text-[9.5px]" onClick={() => setPanel('research')} testId="geo-research">
-              ◈ Исследования
+          <div className="ml-auto flex w-[124px] shrink-0 flex-col gap-1 overflow-y-auto p-2">
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('research')} testId="geo-research">
+              ◈ Наука
             </Btn>
-            <Btn className="!justify-start !px-2 !text-[9.5px]" onClick={() => setPanel('soldiers')} testId="geo-soldiers">
-              ☰ Личный состав
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('workshop')} testId="geo-workshop">
+              ⚙ Мастерская
             </Btn>
-            <Btn className="!justify-start !px-2 !text-[9.5px]" onClick={() => setPanel('ship')} testId="geo-ship">
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('storage')} testId="geo-storage">
+              ▣ Склад
+            </Btn>
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('hangar')} testId="geo-hangar">
+              ✈ Ангар
+            </Btn>
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('soldiers')} testId="geo-soldiers">
+              ☰ Отряд
+            </Btn>
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('ship')} testId="geo-ship">
               ✈ Мститель
             </Btn>
-            <Btn className="!justify-start !px-2 !text-[9.5px]" onClick={() => setPanel('dossier')} testId="geo-dossier">
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('dossier')} testId="geo-dossier">
               ◉ Досье
             </Btn>
-            <Btn className="!justify-start !px-2 !text-[9.5px]" onClick={() => setPanel('journal')} testId="geo-journal">
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('journal')} testId="geo-journal">
               ≡ Журнал
             </Btn>
-            <Btn className="!justify-start !px-2 !text-[9.5px]" onClick={() => setPanel('help')} testId="geo-help">
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('help')} testId="geo-help">
               ? Помощь
+            </Btn>
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('update')} testId="geo-update">
+              ⟳ Обновл.
             </Btn>
           </div>
         </div>
@@ -197,6 +223,10 @@ export function GeoHud() {
             {panel === 'ship' && <ShipPanel onClose={() => setPanel(null)} />}
             {panel === 'journal' && <JournalPanel onClose={() => setPanel(null)} />}
             {panel === 'help' && <HelpPanel onClose={() => setPanel(null)} />}
+            {panel === 'workshop' && <WorkshopPanel onClose={() => setPanel(null)} />}
+            {panel === 'storage' && <StoragePanel onClose={() => setPanel(null)} />}
+            {panel === 'hangar' && <HangarPanel onClose={() => setPanel(null)} />}
+            {panel === 'update' && <UpdatePanel onClose={() => setPanel(null)} />}
             {panel === 'base' && (
               <Panel title={geo.base.name} subtitle="постройки" onClose={() => setPanel(null)} testId="panel-base" className="h-full">
                 <div className="grid grid-cols-2 gap-1.5">
@@ -208,8 +238,20 @@ export function GeoHud() {
                   ))}
                 </div>
                 <p className="mt-2 text-[10px] leading-snug text-ufo-dim">
-                  Радар ловит цели в радиусе 22°. Ангар держит один перехватчик, казарма — до шести бойцов.
+                  Радар ловит цели в радиусе {radarRange(geo)}°. Бортов в ангаре: {geo.aircraft.length}, спутников на
+                  орбите: {geo.satellites.length}.
                 </p>
+                <div className="mt-2 grid grid-cols-3 gap-1.5">
+                  <Btn className="!min-h-[32px] !text-[9.5px]" onClick={() => setPanel('storage')} testId="base-storage">
+                    Склад
+                  </Btn>
+                  <Btn className="!min-h-[32px] !text-[9.5px]" onClick={() => setPanel('workshop')} testId="base-workshop">
+                    Мастерская
+                  </Btn>
+                  <Btn className="!min-h-[32px] !text-[9.5px]" onClick={() => setPanel('hangar')} testId="base-hangar">
+                    Ангар
+                  </Btn>
+                </div>
               </Panel>
             )}
           </div>

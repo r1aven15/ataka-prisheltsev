@@ -11,6 +11,71 @@ import { DossierPanel, HelpPanel, LoadoutPanel } from './panels';
 type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade';
 type PanelKind = 'dossier' | 'journal' | 'help' | 'squad' | null;
 
+/** Мини-карта 100×100: туман, отряд, замеченные пришельцы, артефакты. Тап — перенос камеры. */
+function Minimap({ battle, onJump }: { battle: NonNullable<ReturnType<typeof useGame.getState>['battle']>; onJump: (x: number, y: number) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const { map, visible, explored } = battle;
+    const size = canvas.width;
+    const cell = size / Math.max(map.w, map.h);
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = 'rgba(3, 10, 12, 0.9)';
+    ctx.fillRect(0, 0, size, size);
+
+    for (let y = 0; y < map.h; y++) {
+      for (let x = 0; x < map.w; x++) {
+        const i = y * map.w + x;
+        if (!explored[i]) continue;
+        const tile = map.tiles[i];
+        ctx.fillStyle = visible[i]
+          ? tile.ground === 'road'
+            ? '#6b7f8a'
+            : tile.ground === 'metal' || tile.ground === 'floor'
+              ? '#3f6f74'
+              : '#2f5d46'
+          : '#16262a';
+        ctx.fillRect(x * cell, y * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+
+    for (const pickup of battle.pickups) {
+      if (pickup.taken) continue;
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(pickup.x * cell, pickup.y * cell, Math.max(1.5, cell * 1.4), Math.max(1.5, cell * 1.4));
+    }
+
+    for (const unit of battle.units) {
+      if (!unit.alive) continue;
+      const i = unit.y * map.w + unit.x;
+      if (unit.faction === 'alien' && !visible[i]) continue;
+      ctx.fillStyle = unit.faction === 'xcom' ? '#5cf0d2' : '#ff5d5d';
+      ctx.fillRect(unit.x * cell - 0.5, unit.y * cell - 0.5, Math.max(2, cell * 2), Math.max(2, cell * 2));
+    }
+  }, [battle]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={112}
+      height={112}
+      onClick={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const x = Math.floor(((event.clientX - rect.left) / rect.width) * battle.map.w);
+        const y = Math.floor(((event.clientY - rect.top) / rect.height) * battle.map.h);
+        onJump(x, y);
+      }}
+      className="absolute right-1.5 top-9 z-10 border border-ufo-line/70 bg-ufo-deep/70 md:right-2 md:top-10"
+      style={{ width: 88, height: 88, imageRendering: 'pixelated' }}
+      data-testid="battle-minimap"
+    />
+  );
+}
+
 const WEAPON_GLYPH: Record<string, string> = {
   pistol: '🔫',
   rifle: '🔫',
@@ -179,6 +244,8 @@ export function BattleHud() {
       <div ref={containerRef} className="absolute inset-0" data-testid="battle-stage" />
 
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-ufo-deep/70 via-transparent to-ufo-deep/80" />
+
+      <Minimap battle={battle} onJump={(x, y) => viewRef.current?.centerOn(x, y)} />
 
       {/* Обёртка не перехватывает тапы: карта под ней должна получать pointer-события. */}
       <div className="pointer-events-none relative flex h-full flex-col">

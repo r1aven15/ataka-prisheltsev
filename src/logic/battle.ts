@@ -9,6 +9,7 @@ import type {
   BattleState,
   BattleUnit,
   GameMap,
+  PickupKind,
   ShotResult,
   Soldier
 } from './types';
@@ -115,7 +116,9 @@ export function createBattle(options: BattleOptions): BattleState {
     outcome: 'ongoing',
     seed: options.seed,
     fires: [],
-    events: []
+    events: [],
+    pickups: map.pickups.map((pickup, index) => ({ id: `p-${index}`, x: pickup.x, y: pickup.y, kind: pickup.kind, taken: false })),
+    loot: {}
   };
 
   log(state, `Операция «${map.missionName}» началась. Отряд высадился, пришельцев: ${options.alienIds.length}.`);
@@ -223,7 +226,50 @@ export function moveUnit(state: BattleState, unitId: string, path: PathPoint[]):
 
   state.events.push({ type: 'move', id: unit.id, path: walked });
   computeVisibility(state);
+  collectPickups(state, unit, walked);
   return { ok: true, cost: spent, interrupted };
+}
+
+/** Названия и эффекты артефактов, разбросанных у обломков. */
+export const PICKUP_INFO: Record<PickupKind, { name: string; effect: string }> = {
+  stim: { name: 'Стимулятор', effect: '+12 HP' },
+  adrenaline: { name: 'Адреналин', effect: '+12 TU' },
+  focus: { name: 'Нейроусилитель', effect: '+8 меткости' },
+  medkit: { name: 'Аптечка', effect: '+1 заряд' },
+  alloy: { name: 'Пластина сплава', effect: 'трофей на склад' },
+  elerium: { name: 'Кристалл элерия', effect: 'трофей на склад' }
+};
+
+/** Подбирает артефакты, попавшиеся по дороге. */
+export function collectPickups(state: BattleState, unit: BattleUnit, walked: { x: number; y: number }[]): void {
+  for (const point of walked) {
+    const pickup = state.pickups.find((p) => !p.taken && p.x === point.x && p.y === point.y);
+    if (!pickup) continue;
+    pickup.taken = true;
+    state.events.push({ type: 'pickup', x: pickup.x, y: pickup.y, kind: pickup.kind });
+    const info = PICKUP_INFO[pickup.kind];
+    switch (pickup.kind) {
+      case 'stim':
+        unit.hp = Math.min(unit.maxHp, unit.hp + 12);
+        break;
+      case 'adrenaline':
+        unit.tu = Math.min(unit.maxTu, unit.tu + 12);
+        break;
+      case 'focus':
+        unit.aim = Math.min(100, unit.aim + 8);
+        break;
+      case 'medkit':
+        unit.medkits += 1;
+        break;
+      case 'alloy':
+        state.loot.alien_alloy = (state.loot.alien_alloy ?? 0) + 1;
+        break;
+      case 'elerium':
+        state.loot.elerium = (state.loot.elerium ?? 0) + 1;
+        break;
+    }
+    state.log.unshift(`${unit.name}: подобрано — ${info.name} (${info.effect}).`);
+  }
 }
 
 function reactionFire(state: BattleState, mover: BattleUnit): boolean {
@@ -619,4 +665,25 @@ export function endTurn(state: BattleState): void {
 export function battleSalvage(state: BattleState): number {
   const dead = state.units.filter((u) => u.faction === 'alien' && !u.alive).length;
   return dead * 180 + (state.outcome === 'win' ? 250 : 0);
+}
+
+/** Трофеи боя: трупы пришельцев, обломки оружия, собранные артефакты. */
+export function battleLoot(state: BattleState): Record<string, number> {
+  const loot: Record<string, number> = { ...state.loot };
+  const add = (id: string, count: number) => {
+    if (count > 0) loot[id] = (loot[id] ?? 0) + count;
+  };
+  for (const unit of state.units) {
+    if (unit.faction !== 'alien' || unit.alive) continue;
+    add(unit.alienId === 'armored' ? 'corpse_armored' : 'corpse_grey', 1);
+    add('weapon_fragment', 1);
+    add('alien_alloy', 1);
+    if (unit.alienId === 'armored') add('ufo_power', 1);
+  }
+  if (state.outcome === 'win') {
+    add('alien_alloy', 3);
+    add('elerium', 2);
+    add('ufo_power', 1);
+  }
+  return loot;
 }

@@ -1,6 +1,7 @@
 /** Единое состояние игры: экраны, геоскейп, бой, действия игрока. */
 import { create } from 'zustand';
 import {
+  battleLoot,
   battleSalvage,
   checkOutcome,
   createBattle,
@@ -26,10 +27,16 @@ import {
   launchIntercept,
   squadForMission,
   startProduction,
+  researchBlocker,
+  radarRange,
+  buyAircraft as buyAircraftLogic,
+  buyUpgrade as buyUpgradeLogic,
+  launchSatellite as launchSatelliteLogic,
   startResearch,
   updateSoldier
 } from '../logic/geoscape';
 import { addItem, autoEquip, loadoutInfo, removeItem, setArmor, setWeapon } from '../logic/loadout';
+import { registry } from '../logic/registry';
 import { loadGame, saveGame } from '../logic/save';
 import type { BattleReport, BattleState, GeoState, Screen, Soldier } from '../logic/types';
 
@@ -49,6 +56,8 @@ interface GameStore {
   seed: number;
   /** Пауза между действиями пришельцев (мс), чтобы игрок видел ход ИИ. */
   alienDelayMs: number;
+  /** Идёт генерация карты боя. */
+  loading: boolean;
 
   newGame: (difficulty?: 'норма' | 'сложно') => void;
   continueGame: () => boolean;
@@ -57,6 +66,9 @@ interface GameStore {
   advance: (minutes: number) => void;
   intercept: () => void;
   research: (id: string) => void;
+  buyAircraft: (modelId: string) => void;
+  buyUpgrade: (upgradeId: string) => void;
+  launchSatellite: () => void;
   produce: (itemId: string) => void;
   hire: () => void;
   autoEquipSoldier: (soldierId: string) => void;
@@ -105,6 +117,7 @@ export const useGame = create<GameStore>((set, get) => ({
   loadoutSoldierId: null,
   seed: 1,
   alienDelayMs: 420,
+  loading: false,
 
   pushToast: (text, kind = 'info') =>
     set((state) => ({ toasts: [...state.toasts.slice(-3), { id: ++toastId, text, kind }] })),
@@ -154,18 +167,56 @@ export const useGame = create<GameStore>((set, get) => ({
   },
 
   research: (id) => {
-    set((state) => ({ geo: startResearch(state.geo, id) }));
-    get().pushToast('Лаборатория приступила к работе.', 'info');
+    const { geo } = get();
+    const node = registry.researchNode(id);
+    const blocker = node ? researchBlocker(geo, node) : 'тема недоступна';
+    if (blocker) {
+      get().pushToast(`Исследование невозможно: ${blocker}.`, 'warn');
+      return;
+    }
+    set({ geo: startResearch(geo, id) });
+    get().pushToast(`Лаборатория приступила к работе: ${node!.name} (-$${node!.price ?? 0}).`, 'info');
+  },
+
+  buyAircraft: (modelId) => {
+    const before = get().geo.aircraft.length;
+    const geo = buyAircraftLogic(get().geo, modelId);
+    set({ geo });
+    get().pushToast(
+      geo.aircraft.length > before ? `Куплен новый борт (-$${(registry.ship(modelId) as unknown as { cost?: number }).cost ?? 0}).` : 'Покупка невозможна: нет денег, ангар занят или нужна технология.',
+      geo.aircraft.length > before ? 'good' : 'warn'
+    );
+  },
+
+  buyUpgrade: (upgradeId) => {
+    const before = get().geo.upgrades.length;
+    const geo = buyUpgradeLogic(get().geo, upgradeId);
+    set({ geo });
+    get().pushToast(
+      geo.upgrades.length > before ? 'Улучшение установлено.' : 'Улучшение недоступно: нужна технология или деньги.',
+      geo.upgrades.length > before ? 'good' : 'warn'
+    );
+  },
+
+  launchSatellite: () => {
+    const before = get().geo.satellites.length;
+    const geo = launchSatelliteLogic(get().geo);
+    set({ geo });
+    get().pushToast(
+      geo.satellites.length > before ? `Спутник на орбите. Зона радара: ${radarRange(geo)}°.` : 'Нет готового спутника на складе.',
+      geo.satellites.length > before ? 'good' : 'warn'
+    );
   },
 
   produce: (itemId) => {
-    const before = get().geo.production;
-    const geo = startProduction(get().geo, itemId);
-    if (before === geo.production && geo.money === get().geo.money) {
-      get().pushToast('Не хватает средств на производство.', 'warn');
+    const before = get().geo;
+    const geo = startProduction(before, itemId);
+    if (geo === before) {
+      get().pushToast('Производство недоступно: мастерская занята, нет денег или технологии.', 'warn');
       return;
     }
     set({ geo });
+    get().pushToast('Заказ принят в мастерскую.', 'good');
   },
 
   hire: () => {
@@ -236,20 +287,25 @@ export const useGame = create<GameStore>((set, get) => ({
   },
 
   startMission: () => {
-    const { geo, seed } = get();
+    const { geo } = get();
     const squad = squadForMission(geo);
     if (!squad.length) {
       get().pushToast('Нет бойцов для вылета.', 'warn');
       return;
     }
-    const battle = createBattle({
-      seed: seed + geo.time,
-      soldiers: squad,
-      alienIds: ['grey', 'grey', 'brute'],
-      missionName: geo.ufo?.crashed ? 'Обломки НЛО: сектор «Север»' : 'Посадка в пригороде: шоссе 12'
-    });
-    set({ battle, screen: 'battle', report: null });
-    get().saveNow();
+    // Карта 100×100 генерируется не мгновенно: показываем экран загрузки, затем строим бой.
+    set({ screen: 'battle', battle: null, report: null, loading: true });
+    setTimeout(() => {
+      const state = get();
+      const battle = createBattle({
+        seed: state.seed + state.geo.time,
+        soldiers: squad,
+        alienIds: ['grey', 'grey', 'brute'],
+        missionName: state.geo.ufo?.crashed ? 'Обломки НЛО: сектор «Север»' : 'Посадка в пригороде: шоссе 12'
+      });
+      set({ battle, loading: false });
+      get().saveNow();
+    }, 40);
   },
 
   selectUnit: (id) => {
@@ -401,7 +457,8 @@ export const useGame = create<GameStore>((set, get) => ({
       kills,
       losses,
       turns: battle.turn,
-      salvage: battleSalvage(battle)
+      salvage: battleSalvage(battle),
+      loot: battleLoot(battle)
     };
 
     const killMap: Record<string, number> = {};

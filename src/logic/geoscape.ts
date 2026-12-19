@@ -76,9 +76,12 @@ export function createGeo(seed = 1, difficulty: 'норма' | 'сложно' = 
     completedResearch: [],
     research: null,
     production: null,
-    storage: { rifle: 6, grenade: 8, medkit: 4, magazine: 10 },
+    storage: { rifle: 6, grenade: 8, medkit: 4, magazine: 10, alien_alloy: 2, elerium: 1, weapon_fragment: 2 },
     ufo: null,
     interceptor: { ready: true, fuel: 100, hp: 100 },
+    aircraft: [{ id: 'a-1', modelId: 'interceptor', name: 'Клинок-1', ready: true, fuel: 100, hp: 100 }],
+    satellites: [],
+    upgrades: [],
     stats: { missions: 0, wins: 0, losses: 0, kills: 0, ufosDown: 0 },
     log: ['База «Север» приняла первый сигнал из космоса.'],
     difficulty
@@ -93,11 +96,14 @@ export const formatDate = (minutes: number): string => {
   return `${String(date.getUTCDate()).padStart(2, '0')}.${String(date.getUTCMonth() + 1).padStart(2, '0')}.${date.getUTCFullYear()} ${String(date.getUTCHours()).padStart(2, '0')}:${String(date.getUTCMinutes()).padStart(2, '0')}`;
 };
 
-/** Радар ловит НЛО в радиусе 22° по большой окружности. */
+/** Радиус радара: база 22°, каждый спутник добавляет 9°. */
+export const radarRange = (geo: GeoState): number => 22 + geo.satellites.length * 9;
+
+/** Радар (и спутники) ловят НЛО в радиусе radarRange по большой окружности. */
 export const inRadarRange = (geo: GeoState, ufo: UfoContact): boolean => {
   const dLat = ufo.lat - geo.base.lat;
   const dLon = (ufo.lon - geo.base.lon) * Math.cos((geo.base.lat * Math.PI) / 180);
-  return Math.hypot(dLat, dLon) < 22;
+  return Math.hypot(dLat, dLon) < radarRange(geo);
 };
 
 export function spawnUfo(geo: GeoState, seed: number): UfoContact {
@@ -125,7 +131,11 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
     soldiers: geo.soldiers.map((s) => ({ ...s })),
     stats: { ...geo.stats },
     base: { ...geo.base, buildings: geo.base.buildings.map((b) => ({ ...b })) },
-    interceptor: { ...geo.interceptor }
+    interceptor: { ...geo.interceptor },
+    aircraft: geo.aircraft.map((plane) => ({ ...plane })),
+    satellites: geo.satellites.map((sat) => ({ ...sat })),
+    upgrades: [...geo.upgrades],
+    storage: { ...geo.storage }
   };
   const before = Math.floor(next.time / 1440);
   next.time += minutes;
@@ -133,7 +143,7 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
 
   // Финансирование раз в сутки.
   if (after > before) {
-    const funding = 160 + next.scientists * 4 + next.engineers * 2;
+    const funding = 160 + next.scientists * 4 + next.engineers * 2 + next.satellites.length * 60;
     next.money += funding;
     next.log.unshift(`Отчёт за сутки: финансирование +$${funding}.`);
   }
@@ -151,13 +161,14 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
     }
   }
 
-  // Производство.
+  // Производство: предметы, оружие, броня и спутники.
   if (next.production) {
-    const item = registry.item(next.production.itemId);
-    next.production = { ...next.production, progress: next.production.progress + (next.engineers * minutes) / 90 };
+    const id = next.production.itemId;
+    const entry = productionCatalog(next).find((item) => item.id === id);
+    next.production = { ...next.production, progress: next.production.progress + (next.engineers * minutes) / 60 };
     if (next.production.progress >= 60) {
-      next.storage = { ...next.storage, [item.id]: (next.storage[item.id] ?? 0) + 1 };
-      next.log.unshift(`Мастерская выпустила: ${item.name}.`);
+      next.storage = { ...next.storage, [id]: (next.storage[id] ?? 0) + 1 };
+      next.log.unshift(`Мастерская выпустила: ${entry?.name ?? id}.`);
       next.production = null;
     }
   }
@@ -184,11 +195,13 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
     next.ufo = ufo;
   }
 
-  // Топливо перехватчика.
-  if (!next.interceptor.ready) {
-    next.interceptor.fuel = Math.min(100, next.interceptor.fuel + minutes * 0.5);
-    if (next.interceptor.fuel >= 100) next.interceptor.ready = true;
-  }
+  // Топливо и ремонт бортов.
+  next.aircraft = next.aircraft.map((plane) => {
+    if (plane.ready) return plane;
+    const fuel = Math.min(100, plane.fuel + minutes * 0.5);
+    return { ...plane, fuel, ready: fuel >= 100 && plane.hp > 0 };
+  });
+  syncFleet(next);
 
   return next;
 }
@@ -199,20 +212,46 @@ export interface InterceptResult {
   text: string;
 }
 
+/** Борт, который пойдёт на перехват: лучший по урону среди готовых. */
+export function bestReadyAircraft(geo: GeoState): GeoState['aircraft'][number] | null {
+  const ready = geo.aircraft.filter((plane) => plane.ready);
+  if (!ready.length) return null;
+  return ready.sort((a, b) => shipDamage(geo, b.modelId) - shipDamage(geo, a.modelId))[0];
+}
+
+/** Урон борта с учётом купленных улучшений. */
+export function shipDamage(geo: GeoState, modelId: string): number {
+  const ship = registry.ship(modelId);
+  return Math.round(ship.damage * (geo.upgrades.includes('upgrade_cannon') ? 1.8 : 1));
+}
+
+/** Флагман для интерфейса: зеркало лучшего борта. */
+export function syncFleet(geo: GeoState): void {
+  const best = geo.aircraft[0];
+  if (!best) return;
+  geo.interceptor = { ready: best.ready, fuel: best.fuel, hp: best.hp };
+}
+
 export function launchIntercept(geo: GeoState, seed = 1): InterceptResult {
   if (!geo.ufo || geo.ufo.crashed) return { geo, success: false, text: 'Цели нет: перехватывать нечего.' };
-  if (!geo.interceptor.ready) return { geo, success: false, text: 'Перехватчик не готов: дозаправка.' };
+  const plane = bestReadyAircraft(geo);
+  if (!plane) return { geo, success: false, text: 'Нет готовых бортов: дозаправка.' };
 
-  const ship = registry.ship(geo.completedResearch.includes('ufo_nav') ? 'avenger' : 'interceptor');
+  const ship = registry.ship(plane.modelId);
   const rng = makeRng(seed + geo.time * 7 + Math.round(geo.ufo.lat * 3));
   const ufo = { ...geo.ufo };
+  const aircraft = geo.aircraft.map((a) => (a.id === plane.id ? { ...a, ready: false, fuel: 0 } : a));
   const interceptor = { ...geo.interceptor, ready: false, fuel: 0 };
+  const damage = shipDamage(geo, plane.modelId);
 
   const rounds = 3;
   let ufoDamage = 0;
   for (let i = 0; i < rounds; i++) {
-    if (rng.chance(70)) ufoDamage += ship.damage * rng.range(0.7, 1.2);
-    if (rng.chance(35)) interceptor.hp = Math.max(10, interceptor.hp - Math.round(ufo.hp * 0.05));
+    if (rng.chance(70)) ufoDamage += damage * rng.range(0.7, 1.2);
+    if (rng.chance(35)) {
+      const index = aircraft.findIndex((a) => a.id === plane.id);
+      aircraft[index] = { ...aircraft[index], hp: Math.max(10, aircraft[index].hp - Math.round(ufo.hp * 0.05)) };
+    }
   }
 
   const crashed = ufoDamage >= ufo.hp;
@@ -225,6 +264,7 @@ export function launchIntercept(geo: GeoState, seed = 1): InterceptResult {
       geo: {
         ...geo,
         ufo,
+        aircraft,
         interceptor,
         stats: { ...geo.stats, ufosDown: geo.stats.ufosDown + 1 },
         log: [`${ship.name} сбил НЛО. Обломки в точке ${ufo.lat.toFixed(0)}°, ${ufo.lon.toFixed(0)}° — можно вылетать.`, ...geo.log]
@@ -238,6 +278,7 @@ export function launchIntercept(geo: GeoState, seed = 1): InterceptResult {
     geo: {
       ...geo,
       ufo: { ...ufo, hp: Math.max(10, ufo.hp - Math.round(ufoDamage)) },
+      aircraft,
       interceptor,
       log: [`Воздушный бой: ${ship.name} нанёс ${Math.round(ufoDamage)} урона, НЛО ушло.`, ...geo.log]
     },
@@ -246,26 +287,130 @@ export function launchIntercept(geo: GeoState, seed = 1): InterceptResult {
   };
 }
 
+/** Почему тему нельзя начать: null — можно. */
+export function researchBlocker(geo: GeoState, node: ResearchNode): string | null {
+  if (geo.completedResearch.includes(node.id)) return 'уже изучено';
+  if (geo.research) return 'лаборатория занята';
+  if (!node.requires.every((req) => geo.completedResearch.includes(req))) return 'нужны предыдущие темы';
+  if (geo.money < (node.price ?? 0)) return `нужно $${node.price ?? 0}`;
+  for (const [itemId, count] of Object.entries(node.requiresItems ?? {})) {
+    if ((geo.storage[itemId] ?? 0) < count) return `нужно на складе: ${registry.item(itemId).name} ×${count}`;
+  }
+  return null;
+}
+
 export function startResearch(geo: GeoState, id: string): GeoState {
   const node = registry.researchNode(id);
   if (!node) return geo;
-  if (geo.completedResearch.includes(id)) return geo;
-  if (!node.requires.every((req) => geo.completedResearch.includes(req))) return geo;
+  if (researchBlocker(geo, node)) return geo;
+  const storage = { ...geo.storage };
+  for (const [itemId, count] of Object.entries(node.requiresItems ?? {})) {
+    storage[itemId] = Math.max(0, (storage[itemId] ?? 0) - count);
+  }
   return {
     ...geo,
+    money: geo.money - (node.price ?? 0),
+    storage,
     research: { id, progress: 0 },
-    log: [`Лаборатория начала исследование: ${node.name}.`, ...geo.log]
+    log: [`Лаборатория начала исследование: ${node.name} (-$${node.price ?? 0}).`, ...geo.log]
   };
 }
 
+/** Что мастерская умеет делать: предметы, оружие и броня после исследований. */
+export interface ProductionEntry {
+  id: string;
+  name: string;
+  cost: number;
+  desc: string;
+  requires: string[];
+}
+
+export function productionCatalog(_geo?: GeoState): ProductionEntry[] {
+  const list: ProductionEntry[] = registry.get().items.map((item) => ({
+    id: item.id,
+    name: item.name,
+    cost: item.cost,
+    desc: item.desc,
+    requires: item.id === 'satellite' ? ['satellites'] : []
+  }));
+  for (const weapon of registry.get().weapons) {
+    if (weapon.tier === 0) continue;
+    list.push({ id: weapon.id, name: weapon.name, cost: weapon.cost, desc: weapon.desc, requires: [weapon.tier >= 3 ? 'plasma_theory' : 'laser_theory'] });
+  }
+  for (const armor of registry.get().armor) {
+    if (armor.tier === 0) continue;
+    list.push({ id: armor.id, name: armor.name, cost: armor.cost, desc: armor.desc, requires: ['alien_alloy'] });
+  }
+  return list.filter((entry) => entry.cost > 0);
+}
+
 export function startProduction(geo: GeoState, itemId: string): GeoState {
-  const item = registry.item(itemId);
-  if (geo.money < item.cost) return geo;
+  const entry = productionCatalog(geo).find((item) => item.id === itemId);
+  if (!entry) return geo;
+  if (geo.production) return geo;
+  if (entry.requires.some((req) => !geo.completedResearch.includes(req))) return geo;
+  if (geo.money < entry.cost) return geo;
   return {
     ...geo,
-    money: geo.money - item.cost,
+    money: geo.money - entry.cost,
     production: { itemId, progress: 0 },
-    log: [`Мастерская начала производство: ${item.name}.`, ...geo.log]
+    log: [`Мастерская начала производство: ${entry.name} (-$${entry.cost}).`, ...geo.log]
+  };
+}
+
+/** Покупка самолёта. «Мститель» требует изученной навигации НЛО. */
+export function buyAircraft(geo: GeoState, modelId: string): GeoState {
+  const ship = registry.ship(modelId);
+  const cost = (ship as unknown as { cost?: number }).cost ?? 900;
+  if (modelId === 'avenger' && !geo.completedResearch.includes('ufo_nav')) return geo;
+  if (geo.aircraft.length >= 4) return geo;
+  if (geo.money < cost) return geo;
+  const index = geo.aircraft.length + 1;
+  return {
+    ...geo,
+    money: geo.money - cost,
+    aircraft: [...geo.aircraft, { id: `a-${Date.now()}-${index}`, modelId, name: `${ship.name.split(' ')[0]}-${index}`, ready: true, fuel: 100, hp: 100 }],
+    log: [`Ангар принял новый борт: ${ship.name} (-$${cost}).`, ...geo.log]
+  };
+}
+
+export interface UpgradeDef {
+  id: string;
+  name: string;
+  cost: number;
+  requires: string;
+  desc: string;
+}
+
+export const UPGRADES: UpgradeDef[] = [
+  { id: 'upgrade_engine', name: 'Гравитационные двигатели', cost: 700, requires: 'aircraft_engines', desc: 'Скорость и дальность всех бортов +25%.' },
+  { id: 'upgrade_cannon', name: 'Авиационные плазмеры', cost: 800, requires: 'aircraft_weapons', desc: 'Урон перехвата ×1.8.' }
+];
+
+export function buyUpgrade(geo: GeoState, upgradeId: string): GeoState {
+  const def = UPGRADES.find((u) => u.id === upgradeId);
+  if (!def || geo.upgrades.includes(upgradeId)) return geo;
+  if (!geo.completedResearch.includes(def.requires)) return geo;
+  if (geo.money < def.cost) return geo;
+  return {
+    ...geo,
+    money: geo.money - def.cost,
+    upgrades: [...geo.upgrades, upgradeId],
+    log: [`Установлено улучшение: ${def.name} (-$${def.cost}).`, ...geo.log]
+  };
+}
+
+/** Выводит собранный спутник из склада на орбиту. */
+export function launchSatellite(geo: GeoState): GeoState {
+  if ((geo.storage.satellite ?? 0) <= 0) return geo;
+  if (geo.satellites.length >= 6) return geo;
+  const storage = { ...geo.storage, satellite: Math.max(0, geo.storage.satellite - 1) };
+  const region = `${Math.round(geo.base.lat)}°, ${Math.round(geo.base.lon)}°`;
+  return {
+    ...geo,
+    storage,
+    satellites: [...geo.satellites, { id: `sat-${geo.satellites.length + 1}`, region }],
+    log: [`Спутник выведен на орбиту. Зона радара расширена до ${radarRange(geo) + 9}°.`, ...geo.log]
   };
 }
 
@@ -306,9 +451,15 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
     };
   });
 
+  const storage = { ...geo.storage };
+  for (const [itemId, count] of Object.entries(report.loot ?? {})) {
+    if (count > 0) storage[itemId] = (storage[itemId] ?? 0) + count;
+  }
+
   return {
     ...geo,
     soldiers,
+    storage,
     money: geo.money + report.salvage,
     ufo: null,
     stats: {

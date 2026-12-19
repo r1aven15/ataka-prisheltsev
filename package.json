@@ -1,7 +1,7 @@
 {
   "name": "ataka-prisheltsev",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.2.0",
   "type": "module",
   "description": "АТАКА ПРИШЕЛЬЦЕВ — тактическая стратегия вторжения (веб + Android)",
   "scripts": {

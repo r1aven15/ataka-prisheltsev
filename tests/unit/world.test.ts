@@ -13,7 +13,7 @@ const makeMap = (): GameMap => {
       tiles.push({ ground: 'grass', height: 0, object: null, objHp: 0, cover: 0 });
     }
   }
-  return { w, h, tiles, spawn: [{ x: 1, y: 1 }], alienSpawn: [{ x: 4, y: 4 }], missionName: 'тест' };
+  return { w, h, tiles, spawn: [{ x: 1, y: 1 }], alienSpawn: [{ x: 4, y: 4 }], pickups: [], missionName: 'тест' };
 };
 
 describe('rng', () => {
@@ -81,14 +81,23 @@ describe('grid', () => {
 });
 
 describe('mapgen', () => {
-  it('генерирует карту нужного размера с точками высадки', () => {
+  it('генерирует большую карту 100×100 с точками высадки и артефактами', () => {
     const map = generateMap({ seed: 5 });
-    expect(map.w).toBe(20);
-    expect(map.h).toBe(20);
-    expect(map.tiles).toHaveLength(400);
+    expect(map.w).toBe(100);
+    expect(map.h).toBe(100);
+    expect(map.tiles).toHaveLength(10_000);
     expect(map.spawn.length).toBeGreaterThanOrEqual(4);
     expect(map.alienSpawn.length).toBeGreaterThanOrEqual(3);
+    expect(map.pickups.length).toBeGreaterThanOrEqual(6);
     expect(map.missionName.length).toBeGreaterThan(3);
+  });
+
+  it('держит отряд и пришельцев в разумной близости на большой карте', () => {
+    const map = generateMap({ seed: 9 });
+    const squad = map.spawn[0];
+    const nearest = Math.min(...map.alienSpawn.map((a) => Math.hypot(a.x - squad.x, a.y - squad.y)));
+    expect(nearest).toBeGreaterThan(10);
+    expect(nearest).toBeLessThan(45);
   });
 
   it('детерминирован по seed', () => {

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { registry } from '../logic/registry';
 import { availableArmor, availableItems, availableWeapons, itemCount, loadoutInfo } from '../logic/loadout';
-import { availableResearch } from '../logic/geoscape';
+import { availableResearch, researchBlocker } from '../logic/geoscape';
 import { useGame } from '../store/gameStore';
 import { Bar, Btn, Divider, Panel, Stat, Tag } from './common';
 
@@ -44,23 +44,35 @@ export function ResearchPanel({ onClose }: { onClose: () => void }) {
           <div key={node.id} className="border border-ufo-line/70 bg-black/30 p-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] text-ufo-text">{node.name}</span>
-              <span className="font-mono text-[10px] text-ufo-dim">{Math.round(node.cost)} оч.</span>
+              <span className="font-mono text-[10px] text-ufo-warm">${node.price ?? 0}</span>
             </div>
             <p className="mt-1 text-[10px] leading-snug text-ufo-dim">{node.dossier}</p>
-            <div className="mt-1.5 flex items-center justify-between">
-              <span className="ufo-label">
+            {node.requiresItems && Object.keys(node.requiresItems).length > 0 && (
+              <p className="mt-1 font-mono text-[9.5px] text-ufo-dim">
+                со склада:{' '}
+                {Object.entries(node.requiresItems)
+                  .map(([itemId, count]) => `${registry.item(itemId).name} ${geo.storage[itemId] ?? 0}/${count}`)
+                  .join(' · ')}
+              </p>
+            )}
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              <span className="ufo-label min-w-0 truncate">
                 {node.unlocks.length ? `открывает: ${node.unlocks.map((u) => unlockName(u)).join(', ')}` : 'аналитика'}
               </span>
               <Btn
-                className="!min-h-[30px] !px-2 !text-[10px]"
+                className="!min-h-[30px] !shrink-0 !px-2 !text-[10px]"
                 variant="accent"
-                disabled={!!geo.research}
+                disabled={!!researchBlocker(geo, node)}
                 onClick={() => research(node.id)}
                 testId={`research-${node.id}`}
+                title={researchBlocker(geo, node) ?? 'Начать исследование'}
               >
-                Начать
+                {Math.round(node.cost)} оч.
               </Btn>
             </div>
+            {researchBlocker(geo, node) && (
+              <p className="mt-1 text-[9px] text-ufo-warn">{researchBlocker(geo, node)}</p>
+            )}
           </div>
         ))}
       </div>

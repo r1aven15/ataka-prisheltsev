@@ -3,48 +3,160 @@
     "id": "xeno_biology",
     "name": "Ксенобиология",
     "cost": 60,
+    "price": 300,
     "requires": [],
-    "unlocks": ["medkit_plus"],
+    "requiresItems": {},
+    "unlocks": [
+      "medkit_plus"
+    ],
     "dossier": "Изучение тканей пришельцев. Даёт улучшенные стимуляторы и подсказки в досье."
   },
   {
     "id": "alien_alloy",
     "name": "Сплавы пришельцев",
     "cost": 90,
-    "requires": ["xeno_biology"],
-    "unlocks": ["armor_alloy"],
+    "price": 450,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "alien_alloy": 3
+    },
+    "unlocks": [
+      "armor_alloy"
+    ],
     "dossier": "Лёгкий сплав с обшивки НЛО. Основа личной брони «Сплав»."
   },
   {
     "id": "laser_theory",
     "name": "Лазерная оптика",
     "cost": 110,
-    "requires": ["xeno_biology"],
-    "unlocks": ["laser"],
-    "dossier": "Фокусирующие линзы из обломков. Открывает лазерную винтовку на складе."
+    "price": 500,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "weapon_fragment": 3
+    },
+    "unlocks": [
+      "laser"
+    ],
+    "dossier": "Фокусирующие линзы из обломков. Открывает лазерную винтовку в мастерской."
   },
   {
     "id": "plasma_theory",
     "name": "Плазменные технологии",
     "cost": 160,
-    "requires": ["laser_theory", "alien_alloy"],
-    "unlocks": ["plasma"],
+    "price": 800,
+    "requires": [
+      "laser_theory",
+      "alien_alloy"
+    ],
+    "requiresItems": {
+      "elerium": 4
+    },
+    "unlocks": [
+      "plasma"
+    ],
     "dossier": "Удержание плазмы в магнитном поле. Открывает плазменную винтовку."
   },
   {
     "id": "ufo_nav",
     "name": "Навигация НЛО",
     "cost": 140,
-    "requires": ["alien_alloy"],
-    "unlocks": ["ship_avenger"],
-    "dossier": "Гравитационный привод и навигационный контур. Позволяет построить перехватчик «Мститель»."
+    "price": 700,
+    "requires": [
+      "alien_alloy"
+    ],
+    "requiresItems": {
+      "ufo_power": 2,
+      "alien_alloy": 2
+    },
+    "unlocks": [
+      "ship_avenger"
+    ],
+    "dossier": "Гравитационный привод и навигационный контур. Позволяет построить «Мститель»."
   },
   {
     "id": "psi_lab",
     "name": "Пси-лаборатория",
     "cost": 120,
-    "requires": ["xeno_biology"],
-    "unlocks": ["psi_shield"],
+    "price": 600,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "corpse_grey": 2
+    },
+    "unlocks": [
+      "psi_shield"
+    ],
     "dossier": "Защита сознания оперативников от пси-атак «Серых»: снижает потерю морали вдвое."
+  },
+  {
+    "id": "satellites",
+    "name": "Орбитальные спутники",
+    "cost": 100,
+    "price": 650,
+    "requires": [
+      "ufo_nav"
+    ],
+    "requiresItems": {
+      "ufo_power": 1
+    },
+    "unlocks": [
+      "satellite"
+    ],
+    "dossier": "Разведывательный спутник с приёмником гравитационного сигнала. Каждый на орбите расширяет зону радара."
+  },
+  {
+    "id": "aircraft_engines",
+    "name": "Гравитационные двигатели",
+    "cost": 130,
+    "price": 900,
+    "requires": [
+      "ufo_nav"
+    ],
+    "requiresItems": {
+      "ufo_power": 1,
+      "alien_alloy": 2
+    },
+    "unlocks": [
+      "upgrade_engine"
+    ],
+    "dossier": "Форсаж на гравитационном приводе: скорость и дальность перехватчиков выше на четверть."
+  },
+  {
+    "id": "aircraft_weapons",
+    "name": "Авиационные плазмеры",
+    "cost": 150,
+    "price": 950,
+    "requires": [
+      "plasma_theory"
+    ],
+    "requiresItems": {
+      "elerium": 2,
+      "weapon_fragment": 2
+    },
+    "unlocks": [
+      "upgrade_cannon"
+    ],
+    "dossier": "Плазменные пушки для авиации. Урон перехвата почти удваивается."
+  },
+  {
+    "id": "heavy_plasma",
+    "name": "Тяжёлая плазма",
+    "cost": 190,
+    "price": 1100,
+    "requires": [
+      "plasma_theory"
+    ],
+    "requiresItems": {
+      "elerium": 3
+    },
+    "unlocks": [
+      "heavy_plasma"
+    ],
+    "dossier": "Ручной плазмер поддержки. Открывает тяжёлое оружие в мастерской."
   }
 ]

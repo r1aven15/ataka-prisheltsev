@@ -23,6 +23,18 @@ export interface GameMap {
   spawn: { x: number; y: number }[];
   alienSpawn: { x: number; y: number }[];
   missionName: string;
+  /** Артефакты, разбросанные у места падения. */
+  pickups: { x: number; y: number; kind: PickupKind }[];
+}
+
+export type PickupKind = 'stim' | 'adrenaline' | 'focus' | 'alloy' | 'elerium' | 'medkit';
+
+export interface Pickup {
+  id: string;
+  x: number;
+  y: number;
+  kind: PickupKind;
+  taken: boolean;
 }
 
 export type Faction = 'xcom' | 'alien';
@@ -81,7 +93,8 @@ export type BattleEvent =
   | { type: 'move'; id: string; path: { x: number; y: number }[] }
   | { type: 'death'; id: string; x: number; y: number; faction: Faction }
   | { type: 'heal'; x: number; y: number }
-  | { type: 'psionic'; from: { x: number; y: number }; to: { x: number; y: number } };
+  | { type: 'psionic'; from: { x: number; y: number }; to: { x: number; y: number } }
+  | { type: 'pickup'; x: number; y: number; kind: PickupKind };
 
 export interface BattleState {
   map: GameMap;
@@ -101,6 +114,10 @@ export interface BattleState {
   events: BattleEvent[];
   /** Какой по счёту пришелец уже сходил в текущей фазе ИИ. */
   alienCursor?: number;
+  /** Артефакты на карте. */
+  pickups: Pickup[];
+  /** Добыча, собранная за бой. */
+  loot: Record<string, number>;
 }
 
 export interface Soldier {
@@ -129,6 +146,24 @@ export interface ResearchNode {
   requires: string[];
   unlocks: string[];
   dossier: string;
+  /** Стоимость открытия темы в долларах. */
+  price?: number;
+  /** Трофеи, которые списываются со склада при старте исследования. */
+  requiresItems?: Record<string, number>;
+}
+
+export interface Aircraft {
+  id: string;
+  modelId: string;
+  name: string;
+  ready: boolean;
+  fuel: number;
+  hp: number;
+}
+
+export interface Satellite {
+  id: string;
+  region: string;
 }
 
 export interface UfoContact {
@@ -153,7 +188,12 @@ export interface GeoState {
   production: { itemId: string; progress: number } | null;
   storage: Record<string, number>;
   ufo: UfoContact | null;
+  /** Флагман: зеркало первого исправного борта, используется интерфейсом. */
   interceptor: { ready: boolean; fuel: number; hp: number };
+  aircraft: Aircraft[];
+  satellites: Satellite[];
+  /** Купленные улучшения техники. */
+  upgrades: string[];
   stats: { missions: number; wins: number; losses: number; kills: number; ufosDown: number };
   log: string[];
   difficulty: 'норма' | 'сложно';
@@ -168,4 +208,6 @@ export interface BattleReport {
   losses: number;
   turns: number;
   salvage: number;
+  /** Трофеи, добытые в бою: идут на склад. */
+  loot?: Record<string, number>;
 }

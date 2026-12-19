@@ -97,36 +97,51 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     expect(before.battle?.units.filter((unit) => unit.faction === 'xcom')).toHaveLength(4);
     expect(before.battle?.units.filter((unit) => unit.faction === 'alien')).toHaveLength(3);
 
-    // Перемещение по тапу на клетку.
+    // Перемещение по тапу на клетку: пробуем соседние ровные клетки, пока боец не сдвинется.
     const selected = before.battle!.units.find((unit) => unit.id === before.battle!.selectedId)!;
-    const target = await page.evaluate(() => {
+    const candidates = await page.evaluate(() => {
       const store = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__;
       const battle = store.getState().battle;
       const unit = battle.units.find((u: any) => u.id === battle.selectedId);
       const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+      const list: { x: number; y: number; screen: { x: number; y: number } }[] = [];
       for (const [dx, dy] of [
         [1, 0],
         [0, 1],
         [-1, 0],
         [0, -1],
         [2, 0],
-        [0, 2]
+        [0, 2],
+        [1, 1],
+        [-1, -1],
+        [1, -1],
+        [-1, 1]
       ]) {
         const x = unit.x + dx;
         const y = unit.y + dy;
         const tile = battle.map.tiles[y * battle.map.w + x];
-        if (!tile || tile.object) continue;
+        // Ровная клетка без объектов: проекция её центра совпадает с лучом пика.
+        if (!tile || tile.object || tile.height !== 0) continue;
         const screen = view.tileToScreen(x, y);
-        return { x, y, screen };
+        // Не кликаем под HUD, мини-картой и шапкой.
+        if (screen.y < 44 || screen.y > 250 || screen.x > 780) continue;
+        // Луч должен попадать именно в эту клетку: иначе тап уйдёт в дерево перед ней.
+        const hit = view.pick(screen.x, screen.y);
+        if (!hit.tile || hit.tile.x !== x || hit.tile.y !== y || hit.unitId) continue;
+        list.push({ x, y, screen });
       }
-      return null;
+      return list;
     });
-    expect(target).not.toBeNull();
-    await page.mouse.click(target!.screen.x, target!.screen.y);
-    await page.waitForTimeout(1200);
+    expect(candidates.length).toBeGreaterThan(0);
 
-    const afterMove = await readState(page);
-    const moved = afterMove.battle!.units.find((unit) => unit.id === selected.id)!;
+    let moved = selected;
+    for (const candidate of candidates) {
+      await page.mouse.click(candidate.screen.x, candidate.screen.y);
+      await page.waitForTimeout(700);
+      const afterMove = await readState(page);
+      moved = afterMove.battle!.units.find((unit) => unit.id === selected.id)!;
+      if (moved.x !== selected.x || moved.y !== selected.y) break;
+    }
     expect({ x: moved.x, y: moved.y }).not.toEqual({ x: selected.x, y: selected.y });
     expect(moved.tu).toBeLessThan(selected.tu);
 
@@ -338,5 +353,125 @@ test('полный бой до победы: ИИ пришельцев наст�
   expect(result.aliens).toBe(0);
   await expect(page.getByTestId('result-screen')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/08-victory.png` });
+  expect(errors).toHaveLength(0);
+});
+
+test('большая карта: туман войны, мини-карта и артефакты на обломках', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(800);
+  await page.getByTestId('geo-start-mission').click();
+  await page.waitForSelector('[data-testid="battle-stage"]', { timeout: 20_000 });
+  await page.waitForTimeout(1500);
+
+  const map = await page.evaluate(() => {
+    const battle = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().battle;
+    return {
+      w: battle.map.w,
+      h: battle.map.h,
+      pickups: battle.pickups.length,
+      explored: battle.explored.filter(Boolean).length,
+      visible: battle.visible.filter(Boolean).length
+    };
+  });
+  expect(map.w).toBe(100);
+  expect(map.h).toBe(100);
+  expect(map.pickups).toBeGreaterThanOrEqual(6);
+  // Стартовый обзор: туман раскрыт только вокруг отряда.
+  expect(map.explored).toBeGreaterThan(40);
+  expect(map.explored).toBeLessThan(map.w * map.h * 0.4);
+
+  await expect(page.getByTestId('battle-minimap')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/09-big-map.png` });
+
+  // Артефакт: ставим бойца рядом и идём на клетку с усилением.
+  const pickup = await page.evaluate(async () => {
+    const store = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__;
+    const battle = store.getState().battle;
+    const target = battle.pickups.find((p: any) => p.kind === 'stim');
+    const unit = battle.units.find((u: any) => u.faction === 'xcom');
+    battle.selectedId = unit.id;
+    unit.x = target.x - 1;
+    unit.y = target.y;
+    unit.hp = Math.max(10, unit.maxHp - 40);
+    unit.tu = unit.maxTu;
+    const before = unit.hp;
+    store.getState().moveTo(target.x, target.y);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const after = store.getState().battle;
+    const mover = after.units.find((u: any) => u.id === unit.id);
+    return {
+      before,
+      after: mover.hp,
+      taken: after.pickups.find((p: any) => p.id === target.id).taken,
+      explored: after.explored.filter(Boolean).length
+    };
+  });
+  expect(pickup.taken).toBe(true);
+  expect(pickup.after).toBeGreaterThan(pickup.before);
+  expect(pickup.explored).toBeGreaterThanOrEqual(map.explored);
+  expect(errors).toHaveLength(0);
+});
+
+test('экономика базы: исследование за деньги, склад, мастерская и ангар', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(900);
+
+  const money = async () =>
+    page.evaluate(() => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().geo.money as number);
+  const startMoney = await money();
+
+  // Исследование списывает деньги и запускается.
+  await page.getByTestId('geo-research').click();
+  await expect(page.getByTestId('panel-research')).toBeVisible();
+  await page.getByTestId('research-xeno_biology').click();
+  await expect(page.getByTestId('panel-research')).toContainText('в работе');
+  await expect.poll(money).toBe(startMoney - 300);
+  await page.screenshot({ path: `${SHOTS}/10-research.png` });
+  await page.getByTestId('panel-research').getByLabel('Закрыть').click();
+
+  // Склад показывает трофеи со старта.
+  await page.getByTestId('geo-storage').click();
+  await expect(page.getByTestId('panel-storage')).toBeVisible();
+  await expect(page.getByTestId('storage-alien_alloy')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/11-storage.png` });
+  await page.getByTestId('panel-storage').getByLabel('Закрыть').click();
+
+  // Мастерская принимает заказ и списывает деньги.
+  const beforeOrder = await money();
+  await page.getByTestId('geo-workshop').click();
+  await expect(page.getByTestId('panel-workshop')).toBeVisible();
+  await page.getByTestId('produce-medkit').click();
+  await expect.poll(async () =>
+    page.evaluate(() => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().geo.production?.itemId ?? null)
+  ).toBe('medkit');
+  await expect.poll(money).toBe(beforeOrder - 80);
+  await page.screenshot({ path: `${SHOTS}/12-workshop.png` });
+  await page.getByTestId('panel-workshop').getByLabel('Закрыть').click();
+
+  // Ангар: покупка второго перехватчика.
+  await page.getByTestId('geo-hangar').click();
+  await expect(page.getByTestId('panel-hangar')).toBeVisible();
+  await page.getByTestId('buy-interceptor').click();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().geo.aircraft.length)
+    )
+    .toBe(2);
+  await page.screenshot({ path: `${SHOTS}/13-hangar.png` });
+  await page.getByTestId('panel-hangar').getByLabel('Закрыть').click();
+
+  // Проверка обновлений открывается и показывает версию.
+  await page.getByTestId('geo-update').click();
+  await expect(page.getByTestId('panel-update')).toBeVisible();
+  await expect(page.getByTestId('panel-update')).toContainText('версия 1.2');
+  await page.screenshot({ path: `${SHOTS}/14-update.png` });
   expect(errors).toHaveLength(0);
 });

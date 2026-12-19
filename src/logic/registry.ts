@@ -91,7 +91,7 @@ const base: Registry = {
   armor: armorJson as Armor[],
   items: itemsJson as Item[],
   aliens: aliensJson as Alien[],
-  research: researchJson as ResearchNode[],
+  research: researchJson as unknown as ResearchNode[],
   ships: shipsJson as Ship[]
 };
 
