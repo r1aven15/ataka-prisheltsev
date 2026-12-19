@@ -3,6 +3,7 @@ dist/*
 !dist/android
 dist/android/*
 !dist/android/app-debug.apk
+!dist/android/app-release.apk
 android/app/build/
 android/build/
 android/.gradle/
