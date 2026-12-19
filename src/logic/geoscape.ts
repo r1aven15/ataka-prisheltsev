@@ -2,7 +2,7 @@
 import { makeRng } from './rng';
 import { registry } from './registry';
 import { autoEquip } from './loadout';
-import type { BattleReport, GeoState, ResearchNode, Soldier, UfoContact } from './types';
+import type { BattleReport, Country, GeoState, ResearchNode, Soldier, UfoContact } from './types';
 
 const NAMES: { name: string; female?: boolean }[] = [
   { name: 'Иванов А.' },
@@ -20,6 +20,52 @@ const NAMES: { name: string; female?: boolean }[] = [
 ];
 
 const RANKS = ['рядовой', 'ефрейтор', 'сержант', 'лейтенант', 'капитан'];
+
+/** Страны-спонсоры: платят каждый день, дают задания и следят за паникой. */
+export const COUNTRY_SEEDS: Omit<Country, 'missions' | 'saved'>[] = [
+  { id: 'ru', name: 'Россия', lat: 56, lon: 38, panic: 8, funding: 320 },
+  { id: 'us', name: 'США', lat: 39, lon: -98, panic: 12, funding: 360 },
+  { id: 'de', name: 'Германия', lat: 51, lon: 10, panic: 15, funding: 260 },
+  { id: 'fr', name: 'Франция', lat: 47, lon: 2, panic: 18, funding: 240 },
+  { id: 'jp', name: 'Япония', lat: 36, lon: 138, panic: 22, funding: 280 },
+  { id: 'br', name: 'Бразилия', lat: -12, lon: -50, panic: 26, funding: 180 },
+  { id: 'in', name: 'Индия', lat: 22, lon: 78, panic: 30, funding: 200 },
+  { id: 'eg', name: 'Египет', lat: 27, lon: 30, panic: 34, funding: 160 }
+];
+
+export function createCountries(): Country[] {
+  return COUNTRY_SEEDS.map((country) => ({ ...country, missions: 0, saved: 0 }));
+}
+
+/** Суточные поступления: страны платят меньше при высокой панике. */
+export function dailyFunding(geo: GeoState): number {
+  return geo.countries.reduce((sum, country) => sum + Math.round(country.funding * (1 - country.panic / 220)), 0);
+}
+
+export interface CountryMission {
+  countryId: string;
+  title: string;
+  reward: number;
+  panicDrop: number;
+  description: string;
+}
+
+/** Задание командного центра для страны: чем выше паника, тем щедрее награда. */
+export function countryMission(geo: GeoState, countryId: string): CountryMission | null {
+  const country = geo.countries.find((c) => c.id === countryId);
+  if (!country) return null;
+  const reward = Math.round(country.funding * 1.6 + country.panic * 12);
+  return {
+    countryId,
+    title: `Оборона: ${country.name}`,
+    reward,
+    panicDrop: 18 + Math.round(country.panic / 5),
+    description:
+      country.panic > 45
+        ? 'Пришельцы действуют открыто. Правительство просит срочной помощи — иначе страна выйдет из проекта.'
+        : 'Патруль НЛО замечен над страной. Перехват и зачистка поднимут доверие спонсора.'
+  };
+}
 
 export function randomSoldier(seed: number, index: number, completed: string[] = []): Soldier {
   const rng = makeRng(seed + index * 7919);
@@ -81,6 +127,7 @@ export function createGeo(seed = 1, difficulty: 'норма' | 'сложно' = 
     interceptor: { ready: true, fuel: 100, hp: 100 },
     aircraft: [{ id: 'a-1', modelId: 'interceptor', name: 'Клинок-1', ready: true, fuel: 100, hp: 100 }],
     satellites: [],
+    countries: createCountries(),
     upgrades: [],
     stats: { missions: 0, wins: 0, losses: 0, kills: 0, ufosDown: 0 },
     log: ['База «Север» приняла первый сигнал из космоса.'],
@@ -134,6 +181,7 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
     interceptor: { ...geo.interceptor },
     aircraft: geo.aircraft.map((plane) => ({ ...plane })),
     satellites: geo.satellites.map((sat) => ({ ...sat })),
+    countries: geo.countries.map((country) => ({ ...country })),
     upgrades: [...geo.upgrades],
     storage: { ...geo.storage }
   };
@@ -141,11 +189,22 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
   next.time += minutes;
   const after = Math.floor(next.time / 1440);
 
-  // Финансирование раз в сутки.
+  // Финансирование раз в сутки: страны платят по-разному, паника уменьшает взнос.
   if (after > before) {
-    const funding = 160 + next.scientists * 4 + next.engineers * 2 + next.satellites.length * 60;
+    const funding = 120 + next.scientists * 4 + next.engineers * 2 + next.satellites.length * 60 + dailyFunding(next);
     next.money += funding;
     next.log.unshift(`Отчёт за сутки: финансирование +$${funding}.`);
+
+    // Пришельцы давят на спонсоров: паника понемногу растёт, спокойные страны успокаиваются.
+    const rng = makeRng(seed + next.time * 31);
+    for (const country of next.countries) {
+      const drift = rng.int(7) - 3;
+      country.panic = clamp(country.panic + Math.max(0, drift), 0, 100);
+      if (country.panic >= 100 && country.funding > 0) {
+        next.log.unshift(`${country.name} выходит из проекта: финансирование потеряно.`);
+        country.funding = 0;
+      }
+    }
   }
 
   // Исследования.
@@ -456,11 +515,31 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
     if (count > 0) storage[itemId] = (storage[itemId] ?? 0) + count;
   }
 
+  // Задание страны: победа приносит премию и снижает панику, поражение её поднимает.
+  const mission = report.countryId ? countryMission(geo, report.countryId) : null;
+  const win = report.outcome === 'win';
+  const countries = geo.countries.map((country) => {
+    if (!report.countryId || country.id !== report.countryId) {
+      // Соседние страны тоже следят за операцией.
+      const drift = win ? -2 : 3;
+      return { ...country, panic: clamp(country.panic + drift, 0, 100) };
+    }
+    return {
+      ...country,
+      missions: country.missions + 1,
+      saved: country.saved + (win ? 1 : 0),
+      panic: clamp(country.panic + (win ? -(mission?.panicDrop ?? 20) : 22), 0, 100)
+    };
+  });
+
+  const reward = win && mission ? mission.reward : 0;
+
   return {
     ...geo,
     soldiers,
     storage,
-    money: geo.money + report.salvage,
+    countries,
+    money: geo.money + report.salvage + reward,
     ufo: null,
     stats: {
       ...geo.stats,
@@ -470,7 +549,14 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
       kills: geo.stats.kills + report.kills
     },
     log: [
-      `${report.missionName}: ${report.outcome === 'win' ? 'победа' : 'поражение'}. Убито пришельцев: ${report.kills}, потери: ${report.losses}. Трофеи: $${report.salvage}.`,
+      `${report.missionName}: ${win ? 'победа' : 'поражение'}. Убито пришельцев: ${report.kills}, потери: ${report.losses}. Трофеи: $${report.salvage}.`,
+      ...(mission
+        ? [
+            win
+              ? `${mission.title}: страна благодарна, премия $${mission.reward}, паника снижена.`
+              : `${mission.title}: спонсор недоволен, паника выросла.`
+          ]
+        : []),
       ...geo.log
     ]
   };

@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { GlobeView } from '../game/globeView';
 import { formatDate, radarRange } from '../logic/geoscape';
 import { useGame } from '../store/gameStore';
-import { Btn, Panel, Stat, Tag, Toasts } from './common';
+import { Btn, MusicToggle, Panel, Stat, Tag, Toasts } from './common';
 import { DossierPanel, HelpPanel, JournalPanel, LoadoutPanel, ResearchPanel, ShipPanel, SoldiersPanel } from './panels';
 import { HangarPanel, StoragePanel, UpdatePanel, WorkshopPanel } from './basePanels';
+import { CommandPanel, MarketPanel } from './tradePanels';
 
 type PanelKind =
   | 'research'
@@ -20,6 +21,8 @@ type PanelKind =
   | 'workshop'
   | 'hangar'
   | 'update'
+  | 'market'
+  | 'command'
   | null;
 
 const SPEEDS = [
@@ -161,6 +164,12 @@ export function GeoHud() {
 
           {/* Правая колонка кнопок */}
           <div className="ml-auto flex w-[124px] shrink-0 flex-col gap-1 overflow-y-auto p-2">
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('command')} testId="geo-command">
+              ⌂ Штаб
+            </Btn>
+            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('market')} testId="geo-market">
+              ₿ Рынок
+            </Btn>
             <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('research')} testId="geo-research">
               ◈ Наука
             </Btn>
@@ -207,6 +216,7 @@ export function GeoHud() {
             Наука
           </Btn>
           <div className="ml-auto flex items-center gap-3 font-mono text-[10px] text-ufo-dim">
+            <MusicToggle />
             <span>миссий: {geo.stats.missions}</span>
             <span>побед: {geo.stats.wins}</span>
             <span>НЛО сбито: {geo.stats.ufosDown}</span>
@@ -227,6 +237,8 @@ export function GeoHud() {
             {panel === 'storage' && <StoragePanel onClose={() => setPanel(null)} />}
             {panel === 'hangar' && <HangarPanel onClose={() => setPanel(null)} />}
             {panel === 'update' && <UpdatePanel onClose={() => setPanel(null)} />}
+            {panel === 'market' && <MarketPanel onClose={() => setPanel(null)} />}
+            {panel === 'command' && <CommandPanel onClose={() => setPanel(null)} />}
             {panel === 'base' && (
               <Panel title={geo.base.name} subtitle="постройки" onClose={() => setPanel(null)} testId="panel-base" className="h-full">
                 <div className="grid grid-cols-2 gap-1.5">

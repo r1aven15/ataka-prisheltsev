@@ -8,11 +8,14 @@ import {
   alienTurnStep,
   beginAlienTurn,
   finishAlienTurn,
+  freeSearchTurn,
+  hasContact,
   moveUnit,
   pathFor,
   reachableFor,
   reload as reloadLogic,
   selectUnit as selectUnitLogic,
+  setOverwatch,
   shoot,
   throwGrenade,
   toggleStance,
@@ -36,6 +39,7 @@ import {
   updateSoldier
 } from '../logic/geoscape';
 import { addItem, autoEquip, loadoutInfo, removeItem, setArmor, setWeapon } from '../logic/loadout';
+import { marketBuy, marketSell } from '../logic/market';
 import { registry } from '../logic/registry';
 import { loadGame, saveGame } from '../logic/save';
 import type { BattleReport, BattleState, GeoState, Screen, Soldier } from '../logic/types';
@@ -79,7 +83,11 @@ interface GameStore {
   addItemToSoldier: (soldierId: string, itemId: string) => void;
   removeItemFromSoldier: (soldierId: string, itemId: string) => void;
 
-  startMission: () => void;
+  /** Запуск задания: без страны — обычный перехват, со страной — контракт командного центра. */
+  startMission: (countryId?: string) => void;
+  marketBuyItem: (id: string) => void;
+  marketSellItem: (id: string) => void;
+  toggleOverwatch: () => void;
   selectUnit: (id: string) => void;
   nextSoldier: () => void;
   moveTo: (x: number, y: number) => void;
@@ -286,13 +294,14 @@ export const useGame = create<GameStore>((set, get) => ({
     set({ geo: updateSoldier(geo, result.soldier) });
   },
 
-  startMission: () => {
+  startMission: (countryId) => {
     const { geo } = get();
     const squad = squadForMission(geo);
     if (!squad.length) {
       get().pushToast('Нет бойцов для вылета.', 'warn');
       return;
     }
+    const country = countryId ? geo.countries.find((c) => c.id === countryId) : undefined;
     // Карта 100×100 генерируется не мгновенно: показываем экран загрузки, затем строим бой.
     set({ screen: 'battle', battle: null, report: null, loading: true });
     setTimeout(() => {
@@ -301,8 +310,14 @@ export const useGame = create<GameStore>((set, get) => ({
         seed: state.seed + state.geo.time,
         soldiers: squad,
         alienIds: ['grey', 'grey', 'brute'],
-        missionName: state.geo.ufo?.crashed ? 'Обломки НЛО: сектор «Север»' : 'Посадка в пригороде: шоссе 12'
+        missionName: country
+          ? `Задание командного центра: ${country.name}`
+          : state.geo.ufo?.crashed
+            ? 'Обломки НЛО: сектор «Север»'
+            : 'Посадка в пригороде: шоссе 12'
       });
+      battle.countryId = countryId;
+      battle.contact = hasContact(battle);
       set({ battle, loading: false });
       get().saveNow();
     }, 40);
@@ -356,6 +371,7 @@ export const useGame = create<GameStore>((set, get) => ({
     const shooter = battle.units.find((u) => u.id === battle.selectedId)!;
     const result = shoot(battle, battle.selectedId, targetId, mode);
     if (!result.log) return;
+    battle.contact = hasContact(battle);
     ensureSelection(battle);
     set({ battle: { ...battle } });
     get().pushToast(`${shooter.name}: ${result.hit ? `попадание, ${result.damage}` : 'промах'} (шанс ${result.chance}%)`, result.hit ? 'good' : 'warn');
@@ -366,6 +382,7 @@ export const useGame = create<GameStore>((set, get) => ({
     const { battle } = get();
     if (!battle || !battle.selectedId || battle.phase !== 'player') return;
     const result = throwGrenade(battle, battle.selectedId, x, y);
+    battle.contact = hasContact(battle);
     if (!result.ok) {
       get().pushToast('Граната недоступна: нет заряда, мало TU или слишком далеко.', 'warn');
       return;
@@ -380,6 +397,16 @@ export const useGame = create<GameStore>((set, get) => ({
   endTurn: async () => {
     const { battle, alienDelayMs } = get();
     if (!battle || battle.phase === 'alien' || battle.outcome !== 'ongoing') return;
+
+    // Пока пришельцы не замечены, ход пришельцев не запускается: идёт свободный поиск.
+    if (!hasContact(battle)) {
+      freeSearchTurn(battle);
+      ensureSelection(battle);
+      set({ battle: { ...battle } });
+      get().pushToast('Пришельцы не обнаружены: отряд продолжает поиск.', 'info');
+      get().saveNow();
+      return;
+    }
 
     beginAlienTurn(battle);
     set({ battle: { ...battle } });
@@ -408,6 +435,38 @@ export const useGame = create<GameStore>((set, get) => ({
     set({ battle: { ...current } });
     if (current.outcome !== 'ongoing') get().finishBattle();
     else get().saveNow();
+  },
+
+  toggleOverwatch: () => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
+    if (!setOverwatch(battle, battle.selectedId)) {
+      get().pushToast('Для наблюдения нужны патроны и запас TU.', 'warn');
+      return;
+    }
+    set({ battle: { ...battle } });
+  },
+
+  marketBuyItem: (id) => {
+    const { geo } = get();
+    const next = marketBuy(geo, id);
+    if (next === geo) {
+      get().pushToast('Покупка недоступна: не хватает денег или товара нет в продаже.', 'warn');
+      return;
+    }
+    set({ geo: next });
+    get().saveNow();
+  },
+
+  marketSellItem: (id) => {
+    const { geo } = get();
+    const next = marketSell(geo, id);
+    if (next === geo) {
+      get().pushToast('Продавать нечего.', 'warn');
+      return;
+    }
+    set({ geo: next });
+    get().saveNow();
   },
 
   reloadWeapon: () => {
@@ -458,7 +517,8 @@ export const useGame = create<GameStore>((set, get) => ({
       losses,
       turns: battle.turn,
       salvage: battleSalvage(battle),
-      loot: battleLoot(battle)
+      loot: battleLoot(battle),
+      countryId: battle.countryId
     };
 
     const killMap: Record<string, number> = {};

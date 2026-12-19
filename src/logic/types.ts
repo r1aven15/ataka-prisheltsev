@@ -71,6 +71,8 @@ export interface BattleUnit {
   grenades: number;
   medkits: number;
   stance: 'stand' | 'crouch';
+  /** Боец в режиме наблюдения: стреляет по движущимся пришельцам в их ход. */
+  overwatch?: boolean;
   alive: boolean;
   /** Последняя известная позиция для ИИ пришельцев. */
   lastKnown?: { x: number; y: number };
@@ -118,6 +120,10 @@ export interface BattleState {
   pickups: Pickup[];
   /** Добыча, собранная за бой. */
   loot: Record<string, number>;
+  /** Есть ли визуальный контакт с пришельцами (до него идёт свободный поиск). */
+  contact: boolean;
+  /** Страна, чьё задание выполняется. */
+  countryId?: string;
 }
 
 export interface Soldier {
@@ -166,6 +172,19 @@ export interface Satellite {
   region: string;
 }
 
+export interface Country {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  /** Паника 0..100: растёт от нападений, падает от успешных операций. */
+  panic: number;
+  /** Суточное финансирование страны. */
+  funding: number;
+  missions: number;
+  saved: number;
+}
+
 export interface UfoContact {
   id: string;
   lat: number;
@@ -192,6 +211,8 @@ export interface GeoState {
   interceptor: { ready: boolean; fuel: number; hp: number };
   aircraft: Aircraft[];
   satellites: Satellite[];
+  /** Страны-спонсоры и их задания. */
+  countries: Country[];
   /** Купленные улучшения техники. */
   upgrades: string[];
   stats: { missions: number; wins: number; losses: number; kills: number; ufosDown: number };
@@ -210,4 +231,6 @@ export interface BattleReport {
   salvage: number;
   /** Трофеи, добытые в бою: идут на склад. */
   loot?: Record<string, number>;
+  /** Задание какой страны выполнялось. */
+  countryId?: string;
 }

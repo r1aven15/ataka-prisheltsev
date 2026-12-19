@@ -1,4 +1,6 @@
 /** Корневой компонент: переключение экранов игры. */
+import { useEffect } from 'react';
+import { music } from './game/music';
 import { useGame } from './store/gameStore';
 import { BattleHud } from './ui/BattleHud';
 import { GeoHud } from './ui/GeoHud';
@@ -21,6 +23,23 @@ function LoadingScreen() {
 export function App() {
   const screen = useGame((s) => s.screen);
   const battle = useGame((s) => s.battle);
+
+  // Музыка стартует по первому жесту: браузеры не дают звук до касания.
+  useEffect(() => {
+    const start = () => music.init();
+    window.addEventListener('pointerdown', start, { once: true });
+    window.addEventListener('keydown', start, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', start);
+      window.removeEventListener('keydown', start);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'battle') music.setMode(battle?.contact ? 'tense' : 'calm');
+    else music.setMode('calm');
+  }, [screen, battle?.contact]);
+
   if (screen === 'menu') return <MainMenu />;
   if (screen === 'geo') return <GeoHud />;
   if (screen === 'battle') return battle ? <BattleHud /> : <LoadingScreen />;

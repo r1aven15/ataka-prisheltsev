@@ -83,7 +83,7 @@
     "cost": 120,
     "price": 600,
     "requires": [
-      "xeno_biology"
+      "autopsy_grey"
     ],
     "requiresItems": {
       "corpse_grey": 2
@@ -158,5 +158,33 @@
       "heavy_plasma"
     ],
     "dossier": "Ручной плазмер поддержки. Открывает тяжёлое оружие в мастерской."
+  },
+  {
+    "id": "autopsy_grey",
+    "name": "Вскрытие «Серого»",
+    "cost": 60,
+    "price": 250,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "corpse_grey": 1
+    },
+    "unlocks": [],
+    "dossier": "Вскрытие подтверждает: пришельцы — биологические существа с усиленным пси-органом. Труп расходуется."
+  },
+  {
+    "id": "autopsy_brute",
+    "name": "Вскрытие «Броненосца»",
+    "cost": 80,
+    "price": 350,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "corpse_armored": 1
+    },
+    "unlocks": [],
+    "dossier": "Мышечные волокна «Броненосца» плотнее человеческих втрое. Труп расходуется на образцы."
   }
 ]

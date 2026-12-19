@@ -42,6 +42,37 @@ describe('исследования за деньги', () => {
     expect(startResearch(noTrophies, alloy.id)).toBe(noTrophies);
   });
 
+  it('вскрытие требует труп пришельца, а не только деньги', () => {
+    const rich = geoWith({ money: 9000, completedResearch: ['xeno_biology'], storage: {} });
+    const autopsy = registry.researchNode('autopsy_grey')!;
+    expect(autopsy.requiresItems?.corpse_grey).toBe(1);
+    expect(researchBlocker(rich, autopsy)).toContain('Труп');
+    expect(startResearch(rich, autopsy.id)).toBe(rich);
+
+    const withCorpse = geoWith({
+      money: 9000,
+      completedResearch: ['xeno_biology'],
+      storage: { corpse_grey: 2 }
+    });
+    const next = startResearch(withCorpse, autopsy.id);
+    expect(next.research?.id).toBe('autopsy_grey');
+    expect(next.storage.corpse_grey).toBe(1);
+  });
+
+  it('пси-лаборатория открывается после вскрытия и требует два трупа', () => {
+    const geo = geoWith({ money: 9000, completedResearch: ['xeno_biology'], storage: { corpse_grey: 3 } });
+    const psi = registry.researchNode('psi_lab')!;
+    expect(psi.requires).toContain('autopsy_grey');
+    expect(researchBlocker(geo, psi)).toContain('предыдущие');
+    const afterAutopsy = geoWith({
+      money: 9000,
+      completedResearch: ['xeno_biology', 'autopsy_grey'],
+      storage: { corpse_grey: 3 }
+    });
+    expect(researchBlocker(afterAutopsy, psi)).toBeNull();
+    expect(startResearch(afterAutopsy, psi.id).storage.corpse_grey).toBe(1);
+  });
+
   it('требует предыдущие темы дерева', () => {
     const geo = geoWith({ money: 5000, storage: { elerium: 10 } });
     const plasma = registry.researchNode('plasma_theory')!;

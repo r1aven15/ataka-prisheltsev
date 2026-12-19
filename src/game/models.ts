@@ -27,169 +27,232 @@ export interface UnitModel {
   parts: THREE.Object3D[];
 }
 
-function limb(w: number, h: number, d: number, material: THREE.Material, x: number, y: number): THREE.Mesh {
+/** Коробка с позицией — базовый строительный блок моделей. */
+function box(w: number, h: number, d: number, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  mesh.position.set(x, y, 0);
+  mesh.position.set(x, y, z);
   mesh.castShadow = true;
   return mesh;
 }
 
-/** Боец отряда: броня, визор, винтовка. armor 0..7 меняет толщину пластин. */
-export function buildSoldier(armor = 0): UnitModel {
-  const group = new THREE.Group();
-  const body = mat(PALETTE.xcomBody);
-  const plate = mat(PALETTE.xcomArmor, { metalness: 0.35, roughness: 0.5 });
-  const visor = emissive(PALETTE.xcomVisor, 2.2);
-  const dark = mat(0x1b2228);
-
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.12, 0.44, 0);
-  leftLeg.add(limb(0.16, 0.44, 0.18, body, 0, -0.22));
-  leftLeg.add(limb(0.17, 0.1, 0.24, dark, 0, -0.44));
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.12, 0.44, 0);
-  rightLeg.add(limb(0.16, 0.44, 0.18, body, 0, -0.22));
-  rightLeg.add(limb(0.17, 0.1, 0.24, dark, 0, -0.44));
-
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.26), body);
-  torso.position.y = 0.7;
-  torso.castShadow = true;
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.3, 0.3), plate);
-  chest.position.y = 0.78;
-  chest.castShadow = true;
-
-  const head = new THREE.Group();
-  head.position.y = 1.04;
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mat(0x2a3238));
-  skull.castShadow = true;
-  const visorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.06, 0.03), visor);
-  visorMesh.position.set(0, 0.01, 0.125);
-  head.add(skull, visorMesh);
-
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.28, 0.86, 0);
-  leftArm.add(limb(0.12, 0.4, 0.13, body, 0, -0.2));
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.28, 0.86, 0);
-  rightArm.add(limb(0.12, 0.4, 0.13, body, 0, -0.2));
-
-  const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.3, 0.14), mat(0x2b3a44));
-  backpack.position.set(0, 0.76, -0.19);
-  backpack.castShadow = true;
-
-  const weapon = new THREE.Group();
-  weapon.position.set(0.2, 0.62, 0.22);
-  const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.52), dark);
-  barrel.position.z = 0.16;
-  barrel.castShadow = true;
-  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.08), mat(0x394049));
-  mag.position.set(0, -0.08, 0.02);
-  const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0, 0.44);
-  weapon.add(barrel, mag, muzzle);
-
-  if (armor > 0) {
-    const padGeo = new THREE.BoxGeometry(0.16, 0.1, 0.2);
-    const padL = new THREE.Mesh(padGeo, plate);
-    padL.position.set(-0.26, 0.95, 0);
-    const padR = new THREE.Mesh(padGeo, plate);
-    padR.position.set(0.26, 0.95, 0);
-    const kneeGeo = new THREE.BoxGeometry(0.15, 0.12, 0.17);
-    const kneeL = new THREE.Mesh(kneeGeo, plate);
-    kneeL.position.set(-0.12, 0.24, 0.03);
-    const kneeR = new THREE.Mesh(kneeGeo, plate);
-    kneeR.position.set(0.12, 0.24, 0.03);
-    group.add(padL, padR, kneeL, kneeR);
-    if (armor >= 3) {
-      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8, 0, Math.PI * 2, 0, Math.PI / 1.7), plate);
-      helmet.position.y = 1.06;
-      helmet.castShadow = true;
-      group.add(helmet);
-    }
-  }
-
-  group.add(leftLeg, rightLeg, torso, chest, head, leftArm, rightArm, backpack, weapon);
-  return { group, leftLeg, rightLeg, leftArm, rightArm, head, weapon, muzzle, parts: [torso, chest, head, leftArm, rightArm] };
+function capsule(radius: number, length: number, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 4, 8), material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  return mesh;
 }
 
-/** Пришелец: «Серый» — худой и головастый, «Броненосец» — тяжёлый. */
+function cylinder(rTop: number, rBottom: number, h: number, seg: number, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBottom, h, seg), material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Боец отряда: шлем с визором, нагрудник, наплечники, перчатки, ранец с антенной.
+ * armor 0..7 добавляет пластины и утолщает броню.
+ */
+export function buildSoldier(armor = 0): UnitModel {
+  const group = new THREE.Group();
+  const suit = mat(PALETTE.xcomBody, { roughness: 0.85, metalness: 0.05 });
+  const plate = mat(PALETTE.xcomArmor, { metalness: 0.42, roughness: 0.42 });
+  const strap = mat(0x1d262b, { roughness: 0.9 });
+  const skin = mat(0xc79a74, { roughness: 0.9, metalness: 0 });
+  const visor = emissive(PALETTE.xcomVisor, 2.4);
+  const dark = mat(0x161c21, { metalness: 0.5, roughness: 0.5 });
+
+  const leg = (side: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0.115 * side, 0.5, 0);
+    pivot.add(capsule(0.075, 0.2, suit, 0, -0.14));
+    pivot.add(box(0.14, 0.09, 0.16, plate, 0, -0.28, 0.01));
+    pivot.add(capsule(0.062, 0.16, suit, 0, -0.4));
+    pivot.add(box(0.15, 0.09, 0.24, dark, 0, -0.5, 0.03));
+    if (armor > 0) pivot.add(box(0.13, 0.13, 0.17, plate, 0, -0.3, 0.02));
+    return pivot;
+  };
+  const leftLeg = leg(-1);
+  const rightLeg = leg(1);
+
+  const hips = box(0.32, 0.13, 0.21, strap, 0, 0.5, 0);
+  const belt = box(0.34, 0.05, 0.23, plate, 0, 0.55, 0);
+
+  const torso = new THREE.Group();
+  torso.position.y = 0.72;
+  torso.add(box(0.36, 0.3, 0.22, suit));
+  const chest = box(0.4, 0.22, 0.27, plate, 0, 0.03, 0.01);
+  torso.add(chest);
+  torso.add(box(0.1, 0.12, 0.03, emissive(0x5cf0d2, 1.2), 0.11, 0.02, 0.145));
+  torso.add(box(0.22, 0.06, 0.24, strap, 0, -0.13, 0.01));
+  if (armor >= 3) torso.add(box(0.42, 0.08, 0.29, plate, 0, 0.12, 0.01));
+
+  const shoulder = (side: number) => {
+    const pad = new THREE.Group();
+    pad.position.set(0.235 * side, 0.83, 0);
+    pad.add(capsule(0.085, 0.06, armor > 0 ? plate : suit, 0, 0, 0));
+    pad.rotation.z = -0.18 * side;
+    return pad;
+  };
+
+  const arm = (side: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0.245 * side, 0.82, 0);
+    pivot.add(capsule(0.055, 0.14, suit, 0, -0.13));
+    pivot.add(capsule(0.05, 0.12, suit, 0, -0.29));
+    pivot.add(box(0.09, 0.09, 0.11, dark, 0, -0.4, 0.02));
+    pivot.rotation.z = 0.1 * side;
+    return pivot;
+  };
+  const leftArm = arm(-1);
+  const rightArm = arm(1);
+
+  const head = new THREE.Group();
+  head.position.y = 1.02;
+  head.add(cylinder(0.055, 0.06, 0.08, 8, skin, 0, -0.06));
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), skin);
+  skull.castShadow = true;
+  head.add(skull);
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.135, 12, 10, 0, Math.PI * 2, 0, Math.PI / 1.65),
+    armor >= 3 ? plate : mat(0x2b3a42, { metalness: 0.3, roughness: 0.55 })
+  );
+  helmet.position.y = 0.03;
+  helmet.castShadow = true;
+  head.add(helmet);
+  head.add(box(0.2, 0.045, 0.03, visor, 0, 0.02, 0.115));
+  head.add(box(0.1, 0.05, 0.06, dark, 0, -0.05, 0.1));
+  if (armor >= 5) head.add(box(0.16, 0.03, 0.04, plate, 0, 0.11, 0.1));
+
+  const backpack = new THREE.Group();
+  backpack.position.set(0, 0.76, -0.19);
+  backpack.add(box(0.26, 0.28, 0.13, strap));
+  backpack.add(box(0.2, 0.1, 0.05, plate, 0, 0.08, -0.08));
+  const antenna = cylinder(0.008, 0.008, 0.3, 5, dark, 0.1, 0.2, -0.02);
+  antenna.rotation.z = 0.22;
+  backpack.add(antenna);
+  backpack.add(new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), emissive(0x4de8c8, 2)));
+
+  const weapon = new THREE.Group();
+  weapon.position.set(0.16, 0.6, 0.18);
+  weapon.add(box(0.055, 0.09, 0.34, dark, 0, 0, 0.06));
+  weapon.add(box(0.045, 0.045, 0.28, mat(0x2c343b, { metalness: 0.6 }), 0, 0.01, 0.34));
+  weapon.add(box(0.05, 0.11, 0.07, mat(0x394049), 0, -0.09, 0.02));
+  weapon.add(box(0.04, 0.05, 0.12, dark, 0, 0.01, -0.14));
+  weapon.add(box(0.03, 0.03, 0.09, emissive(0x6ff0d4, 1.2), 0, 0.07, 0.12));
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.01, 0.5);
+  weapon.add(muzzle);
+
+  group.add(leftLeg, rightLeg, hips, belt, torso, shoulder(-1), shoulder(1), head, leftArm, rightArm, backpack, weapon);
+  return {
+    group,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    head,
+    weapon,
+    muzzle,
+    parts: [torso, head, leftArm, rightArm, backpack]
+  };
+}
+
+/** Пришелец: «Серый» — головастый и худой, «Броненосец» — тяжёлый, в броне. */
 export function buildAlien(kind: 'grey' | 'brute'): UnitModel {
   const group = new THREE.Group();
   const isBrute = kind === 'brute';
   const skin = mat(isBrute ? PALETTE.bruteArmor : PALETTE.alienSkin, {
-    roughness: 0.55,
-    metalness: isBrute ? 0.4 : 0.05
+    roughness: isBrute ? 0.5 : 0.62,
+    metalness: isBrute ? 0.35 : 0.02
   });
-  const suit = mat(isBrute ? 0x3a2222 : 0x4a5550);
-  const eyeMat = emissive(isBrute ? PALETTE.bruteVisor : 0x101010, isBrute ? 2 : 0.2);
+  const under = mat(isBrute ? 0x35201f : 0x3d4a46, { roughness: 0.85 });
+  const armorPlate = mat(isBrute ? 0x6b2f2c : 0x2c3a3a, { metalness: 0.55, roughness: 0.4 });
+  const eyeMat = emissive(isBrute ? PALETTE.bruteVisor : 0x0b0f10, isBrute ? 2.2 : 0.15);
+  const s = isBrute ? 1.28 : 1;
 
-  const scale = isBrute ? 1.25 : 0.95;
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.13 * scale, 0.46 * scale, 0);
-  leftLeg.add(limb(0.15 * scale, 0.46 * scale, 0.16 * scale, skin, 0, -0.23 * scale));
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.13 * scale, 0.46 * scale, 0);
-  rightLeg.add(limb(0.15 * scale, 0.46 * scale, 0.16 * scale, skin, 0, -0.23 * scale));
+  const leg = (side: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0.115 * s * side, 0.46 * s, 0);
+    pivot.add(capsule(0.07 * s, 0.2 * s, isBrute ? under : skin, 0, -0.14 * s));
+    pivot.add(box(0.16 * s, 0.09 * s, 0.2 * s, armorPlate, 0, -0.42 * s, 0.03 * s));
+    if (isBrute) pivot.add(box(0.15 * s, 0.14 * s, 0.18 * s, armorPlate, 0, -0.26 * s, 0.01));
+    return pivot;
+  };
+  const leftLeg = leg(-1);
+  const rightLeg = leg(1);
 
-  const torso = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34 * scale, 0.44 * scale, 0.24 * scale),
-    isBrute ? skin : suit
-  );
-  torso.position.y = 0.72 * scale;
-  torso.castShadow = true;
+  const torso = new THREE.Group();
+  torso.position.y = (isBrute ? 0.76 : 0.74) * s;
+  if (isBrute) {
+    torso.add(box(0.46 * s, 0.4 * s, 0.3 * s, under));
+    torso.add(box(0.52 * s, 0.16 * s, 0.34 * s, armorPlate, 0, 0.12 * s));
+    torso.add(box(0.34 * s, 0.1 * s, 0.33 * s, armorPlate, 0, -0.08 * s));
+    torso.add(box(0.12 * s, 0.12 * s, 0.05 * s, emissive(PALETTE.bruteVisor, 1.6), 0, 0.02 * s, 0.16 * s));
+  } else {
+    // Ребристый корпус «Серого»: три сегмента разной ширины.
+    torso.add(box(0.3, 0.16, 0.2, skin, 0, 0.1, 0));
+    torso.add(box(0.27, 0.14, 0.19, skin, 0, -0.03, 0));
+    torso.add(box(0.23, 0.12, 0.17, skin, 0, -0.14, 0));
+    torso.add(box(0.32, 0.05, 0.21, under, 0, 0.19, 0));
+    torso.add(box(0.06, 0.06, 0.02, emissive(0x7be0c0, 1.4), 0, 0.02, 0.105));
+  }
 
   const head = new THREE.Group();
-  head.position.y = (isBrute ? 1.06 : 1.0) * scale;
-  const skull = new THREE.Mesh(
-    new THREE.SphereGeometry((isBrute ? 0.17 : 0.21) * scale, 12, 10),
-    skin
-  );
-  skull.scale.set(1, isBrute ? 0.9 : 1.15, isBrute ? 1 : 1.1);
-  skull.castShadow = true;
-  const eyeGeo = new THREE.SphereGeometry(0.055 * scale, 8, 6);
-  const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeL.position.set(-0.07 * scale, 0.02, 0.16 * scale);
-  eyeL.scale.set(1.5, 1, 0.6);
-  const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-  eyeR.position.set(0.07 * scale, 0.02, 0.16 * scale);
-  eyeR.scale.set(1.5, 1, 0.6);
-  head.add(skull, eyeL, eyeR);
-
-  if (!isBrute) {
-    const implant = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), emissive(PALETTE.alienImplant, 2.4));
-    implant.position.set(0, 0.06, -0.19);
+  head.position.y = (isBrute ? 1.1 : 1.06) * s;
+  if (isBrute) {
+    head.add(cylinder(0.1 * s, 0.13 * s, 0.14 * s, 8, skin, 0, -0.04 * s));
+    head.add(box(0.24 * s, 0.18 * s, 0.22 * s, skin, 0, 0.06 * s));
+    head.add(box(0.22 * s, 0.05 * s, 0.06 * s, eyeMat, 0, 0.07 * s, 0.11 * s));
+    head.add(box(0.16 * s, 0.06 * s, 0.05 * s, armorPlate, 0, -0.03 * s, 0.1 * s));
+  } else {
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.2 * s, 14, 12), skin);
+    skull.scale.set(1, 1.22, 1.08);
+    skull.castShadow = true;
+    head.add(skull);
+    const eye = new THREE.SphereGeometry(0.062 * s, 10, 8);
+    const eyeL = new THREE.Mesh(eye, eyeMat);
+    eyeL.position.set(-0.075 * s, 0.02 * s, 0.155 * s);
+    eyeL.scale.set(1.5, 1.05, 0.55);
+    const eyeR = new THREE.Mesh(eye, eyeMat);
+    eyeR.position.set(0.075 * s, 0.02 * s, 0.155 * s);
+    eyeR.scale.set(1.5, 1.05, 0.55);
+    head.add(eyeL, eyeR);
+    head.add(box(0.07 * s, 0.02 * s, 0.03 * s, under, 0, -0.09 * s, 0.16 * s));
+    const implant = new THREE.Mesh(new THREE.SphereGeometry(0.04 * s, 8, 6), emissive(PALETTE.alienImplant, 2.6));
+    implant.position.set(0, 0.06 * s, -0.2 * s);
     head.add(implant);
   }
 
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.24 * scale, 0.86 * scale, 0);
-  leftArm.add(limb(0.1 * scale, 0.42 * scale, 0.11 * scale, skin, 0, -0.21 * scale));
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.24 * scale, 0.86 * scale, 0);
-  rightArm.add(limb(0.1 * scale, 0.42 * scale, 0.11 * scale, skin, 0, -0.21 * scale));
+  const arm = (side: number) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(0.21 * s * side, 0.88 * s, 0);
+    pivot.add(capsule(0.05 * s, 0.16 * s, skin, 0, -0.12 * s));
+    pivot.add(capsule(0.045 * s, 0.14 * s, skin, 0, -0.28 * s));
+    pivot.add(box(0.07 * s, 0.07 * s, 0.09 * s, isBrute ? armorPlate : skin, 0, -0.38 * s, 0.01));
+    if (!isBrute) {
+      for (let i = -1; i <= 1; i++) pivot.add(box(0.015, 0.07, 0.015, skin, i * 0.025, -0.43 * s, 0.02));
+    }
+    return pivot;
+  };
+  const leftArm = arm(-1);
+  const rightArm = arm(1);
 
   const weapon = new THREE.Group();
-  weapon.position.set(0.18 * scale, 0.6 * scale, 0.2 * scale);
-  const barrel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 0.08, isBrute ? 0.62 : 0.36),
-    mat(0x2a2f36, { metalness: 0.5 })
-  );
-  barrel.position.z = 0.2;
-  barrel.castShadow = true;
-  const core = new THREE.Mesh(
-    new THREE.BoxGeometry(0.04, 0.04, 0.1),
-    emissive(isBrute ? PALETTE.bruteVisor : 0x7be0c0, 1.8)
-  );
-  core.position.z = 0.06;
+  weapon.position.set(0.16 * s, 0.62 * s, 0.2 * s);
+  weapon.add(box(0.07 * s, 0.1 * s, isBrute ? 0.5 * s : 0.3 * s, armorPlate));
+  weapon.add(cylinder(0.03 * s, 0.04 * s, 0.16 * s, 8, mat(0x22282e, { metalness: 0.7 }), 0, 0, isBrute ? 0.3 * s : 0.2 * s));
+  weapon.add(box(0.03 * s, 0.03 * s, 0.12 * s, emissive(isBrute ? PALETTE.bruteVisor : 0x7be0c0, 2), 0, 0.06 * s, 0.04 * s));
   const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0, isBrute ? 0.52 : 0.4);
-  weapon.add(barrel, core, muzzle);
+  muzzle.position.set(0, 0, isBrute ? 0.42 * s : 0.3 * s);
+  weapon.add(muzzle);
 
   if (isBrute) {
-    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.62 * scale, 0.16 * scale, 0.3 * scale), mat(0x4a2a2a, { metalness: 0.5 }));
-    shoulders.position.y = 0.94 * scale;
-    shoulders.castShadow = true;
-    group.add(shoulders);
+    const pad = new THREE.Group();
+    pad.position.y = 0.98 * s;
+    pad.add(box(0.68 * s, 0.14 * s, 0.34 * s, armorPlate));
+    pad.add(box(0.2 * s, 0.08 * s, 0.2 * s, under, 0, 0.1 * s));
+    group.add(pad);
   }
 
   group.add(leftLeg, rightLeg, torso, head, leftArm, rightArm, weapon);

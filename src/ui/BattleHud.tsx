@@ -5,7 +5,7 @@ import { pathFor, reachableFor, shotChance } from '../logic/battle';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
-import { Bar, Btn, Panel, Stat, Tag, Toasts } from './common';
+import { Bar, Btn, MusicToggle, Panel, Stat, Tag, Toasts } from './common';
 import { DossierPanel, HelpPanel, LoadoutPanel } from './panels';
 
 type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade';
@@ -98,6 +98,7 @@ export function BattleHud() {
   const reloadWeapon = useGame((s) => s.reloadWeapon);
   const useMedkit = useGame((s) => s.useMedkit);
   const toggleStance = useGame((s) => s.toggleStance);
+  const toggleOverwatch = useGame((s) => s.toggleOverwatch);
   const retreat = useGame((s) => s.retreat);
   const loadoutSoldierId = useGame((s) => s.loadoutSoldierId);
   const openLoadout = useGame((s) => s.openLoadout);
@@ -268,7 +269,19 @@ export function BattleHud() {
           >
             {battle.phase === 'player' ? 'ваш ход' : 'ход пришельцев'}
           </span>
+          <span
+            className={`border px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.14em] ${
+              battle.contact
+                ? 'border-ufo-danger/60 bg-ufo-danger/10 text-ufo-danger'
+                : 'border-ufo-line/70 bg-black/30 text-ufo-dim'
+            }`}
+            data-testid="battle-contact"
+            title={battle.contact ? 'Пришельцы замечены — обычные пошаговые ходы' : 'Пришельцы не замечены — свободный поиск, ход пришельцев не идёт'}
+          >
+            {battle.contact ? 'бой' : 'поиск'}
+          </span>
           <div className="ml-auto flex gap-1">
+            <MusicToggle />
             <Btn className="!min-h-[28px] !px-2 !text-[10px]" onClick={() => setPanel('dossier')} testId="battle-dossier">
               досье
             </Btn>
@@ -407,8 +420,15 @@ export function BattleHud() {
               >
                 рюкзак
               </Btn>
-              <Btn className="!min-h-[40px] !px-1 !text-[9px]" onClick={() => setPanel('squad')} testId="hud-squad">
-                отряд
+              <Btn
+                className="!min-h-[40px] !px-1 !text-[9px]"
+                active={!!selected?.overwatch}
+                disabled={battle.phase !== 'player' || !selected}
+                onClick={toggleOverwatch}
+                testId="hud-overwatch"
+                title="Наблюдение: боец стреляет по движущимся пришельцам в их ход"
+              >
+                {selected?.overwatch ? 'наблюд. ●' : 'наблюд.'}
               </Btn>
               <Btn
                 className="!min-h-[40px] !px-1 !text-[9px]"
@@ -485,7 +505,10 @@ export function BattleHud() {
                   }`}
                   data-testid={`squad-${unit.id}`}
                 >
-                  <span className="min-w-0 flex-1 truncate text-[10px] text-ufo-text">{unit.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-[10px] text-ufo-text">
+                    {unit.overwatch ? <span className="text-ufo-accent">◉ </span> : null}
+                    {unit.name}
+                  </span>
                   <span className={`font-mono text-[9px] ${unit.hp / unit.maxHp < 0.35 ? 'text-ufo-danger' : 'text-ufo-accent'}`}>
                     {Math.max(0, unit.hp)}
                   </span>

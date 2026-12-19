@@ -61,3 +61,19 @@ JDK 17 не подходит: `error: invalid source release: 21`.
 `.github/workflows/deploy.yml`: job `test` (типы, vitest, playwright), `pages` (GitHub Pages), `android`
 (APK + релиз `latest`). `android-actions/setup-android@v3` в этом раннере падает на лицензиях — SDK уже
 предустановлен, лицензии принимаем вручную через `sdkmanager --licenses`.
+
+## Версия 1.3 (рынок, штаб, наблюдение)
+- `src/logic/market.ts` — каталог рынка (`marketCatalog`, `marketBuy`, `marketSell`, `storageValue`);
+  UI в `src/ui/tradePanels.tsx` (`MarketPanel`, `CommandPanel`), кнопки `geo-market` / `geo-command`.
+- Страны: `Country[]` в `GeoState` (`createCountries`, `dailyFunding`, `countryMission`), награды и паника
+  применяются в `applyBattleReport` по `report.countryId`; `startMission(countryId)`.
+- Наблюдение: `BattleUnit.overwatch`, `setOverwatch`, `reactionFireAtMover` (экспортирован для тестов),
+  `hasContact`, `freeSearchTurn` (патруль пришельцев + полный откат TU). `BattleState.contact` — бейдж
+  «ПОИСК»/«БОЙ» в `BattleHud`.
+- ИИ: `patrolStep` + `stepToward` (BFS от цели до соседей) — пришельцы выходят из НЛО и идут на отряд.
+  Радиус погони 62 клетки, иначе на карте 100×100 контакт не наступает.
+- Музыка: `src/game/music.ts` (WebAudio-синтез, режимы calm/tense), кнопка `MusicToggle` в `common.tsx`.
+- Модели: `buildSoldier` / `buildAlien` в `src/game/models.ts` переписаны (шлем, визор, ранец, череп,
+  броня); помощники `box`, `capsule`, `cylinder`.
+- Тесты: `tests/unit/market.test.ts`, `tests/unit/countries.test.ts`; e2e — рынок, штаб, наблюдение.
+  Полный бой в e2e идёт до 40 ходов: `test.setTimeout(240_000)`.

@@ -145,13 +145,14 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     expect({ x: moved.x, y: moved.y }).not.toEqual({ x: selected.x, y: selected.y });
     expect(moved.tu).toBeLessThan(selected.tu);
 
-    // Конец хода: сначала видна фаза пришельцев, затем новый ход игрока.
+    // Конец хода: до контакта идёт свободный поиск, ход за игроком сохраняется.
+    await expect(page.getByTestId('battle-contact')).toBeVisible();
     await page.getByTestId('hud-end-turn').click();
-    await expect(page.getByTestId('battle-phase')).toContainText('пришельцев');
     await expect
       .poll(async () => (await readState(page)).battle!.turn, { timeout: 12_000 })
       .toBeGreaterThanOrEqual(2);
     await expect(page.getByTestId('battle-phase')).toContainText('ваш ход');
+    await expect(page.getByTestId('hud-overwatch')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/05-battle-turn2.png` });
 
     // Журнал боя.
@@ -231,6 +232,8 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
 });
 
 test('полный бой до победы: ИИ пришельцев наступает, отряд зачищает карту', async ({ page }) => {
+  // Большая карта 100×100: полный бой с поиском пришельцев идёт дольше обычного теста.
+  test.setTimeout(240_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   await page.goto('/');
@@ -297,7 +300,7 @@ test('полный бой до победы: ИИ пришельцев наст�
       return best;
     };
 
-    for (let turn = 0; turn < 25; turn++) {
+    for (let turn = 0; turn < 40; turn++) {
       let battle = store.getState().battle;
       if (!battle || battle.outcome !== 'ongoing') break;
       for (const squadUnit of battle.units.filter((u: any) => u.faction === 'xcom' && u.alive)) {
@@ -345,7 +348,11 @@ test('полный бой до победы: ИИ пришельцев наст�
     return {
       outcome: final?.outcome,
       aliens: final?.units.filter((u: any) => u.faction === 'alien' && u.alive).length,
-      turn: final?.turn
+      turn: final?.turn,
+      squad: final?.units.filter((u: any) => u.faction === 'xcom' && u.alive).length,
+      contact: final?.contact,
+      aliensAt: final?.units.filter((u: any) => u.faction === 'alien').map((u: any) => [u.x, u.y, u.hp]),
+      squadAt: final?.units.filter((u: any) => u.faction === 'xcom').map((u: any) => [u.x, u.y, u.hp, u.ammo])
     };
   });
 
@@ -471,7 +478,7 @@ test('экономика базы: исследование за деньги, �
   // Проверка обновлений открывается и показывает версию.
   await page.getByTestId('geo-update').click();
   await expect(page.getByTestId('panel-update')).toBeVisible();
-  await expect(page.getByTestId('panel-update')).toContainText('версия 1.2');
+  await expect(page.getByTestId('panel-update')).toContainText('версия 1.3');
   await page.screenshot({ path: `${SHOTS}/14-update.png` });
   expect(errors).toHaveLength(0);
 });
@@ -493,4 +500,105 @@ test('офлайн: PWA запускается без сети из кеша ser
   await expect(page.getByTestId('menu-new-game')).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: `${SHOTS}/15-offline.png` });
   await context.setOffline(false);
+});
+
+test('галактический рынок: продажа трофея, покупка и оценка склада', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(900);
+
+  const geo = async () =>
+    page.evaluate(() => {
+      const state = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState();
+      return { money: state.geo.money as number, alloy: (state.geo.storage.alien_alloy ?? 0) as number };
+    });
+
+  const before = await geo();
+  await page.getByTestId('geo-market').click();
+  await expect(page.getByTestId('panel-market')).toBeVisible();
+  await expect(page.getByTestId('panel-market')).toContainText('Галактический рынок');
+  await page.screenshot({ path: `${SHOTS}/14-market.png` });
+
+  // Продажа трофея: деньги приходят, склад пустеет.
+  await page.getByTestId('market-sell-alien_alloy').click();
+  await expect.poll(async () => (await geo()).alloy).toBe(before.alloy - 1);
+  await expect.poll(async () => (await geo()).money).toBeGreaterThan(before.money);
+
+  // Покупка трофея обратно дороже продажи.
+  const afterSell = await geo();
+  await page.getByTestId('market-buy-alien_alloy').click();
+  await expect.poll(async () => (await geo()).alloy).toBe(afterSell.alloy + 1);
+  await expect.poll(async () => (await geo()).money).toBeLessThan(afterSell.money);
+
+  // Вкладки рынка переключаются.
+  await page.getByTestId('market-tab-weapon').click();
+  await expect(page.getByTestId('panel-market')).toContainText('покупка');
+  await page.screenshot({ path: `${SHOTS}/15-market-weapons.png` });
+  expect(errors).toHaveLength(0);
+});
+
+test('командный центр: страны, паника и задание спонсора', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(900);
+
+  await page.getByTestId('geo-command').click();
+  await expect(page.getByTestId('panel-command')).toBeVisible();
+  await expect(page.getByTestId('country-ru')).toBeVisible();
+  await expect(page.getByTestId('country-jp')).toContainText('паника');
+  await page.screenshot({ path: `${SHOTS}/16-command.png` });
+
+  // Задание страны запускает бой с её названием в заголовке.
+  await page.getByTestId('country-mission-ru').click();
+  await expect(page.getByTestId('battle-mission')).toContainText('Россия', { timeout: 20_000 });
+  const countryId = await page.evaluate(
+    () => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().battle?.countryId ?? null
+  );
+  expect(countryId).toBe('ru');
+  expect(errors).toHaveLength(0);
+});
+
+test('наблюдение и свободный поиск: бейдж контакта и режим огня', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(800);
+  await page.evaluate(() => {
+    const store = (window as unknown as { __GAME__: { setState: (s: Record<string, unknown>) => void; getState: () => any } }).__GAME__;
+    store.setState({ seed: 777, alienDelayMs: 0 });
+    store.getState().startMission();
+  });
+  await page.waitForTimeout(2500);
+
+  // Бейдж показывает поиск или бой — в зависимости от видимости пришельцев.
+  await expect(page.getByTestId('battle-contact')).toBeVisible();
+  const badge = (await page.getByTestId('battle-contact').innerText()).trim().toLowerCase();
+  expect(['поиск', 'бой']).toContain(badge);
+
+  // Кнопка наблюдения переводит бойца в режим реакции.
+  const selected = await page.evaluate(
+    () => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().battle.selectedId as string
+  );
+  await page.getByTestId('hud-overwatch').click();
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        (id) =>
+          (window as unknown as { __GAME__: { getState: () => any } })
+            .__GAME__.getState()
+            .battle.units.find((unit: any) => unit.id === id)?.overwatch ?? false,
+        selected
+      )
+    )
+    .toBe(true);
+  await page.screenshot({ path: `${SHOTS}/17-overwatch.png` });
+  expect(errors).toHaveLength(0);
 });

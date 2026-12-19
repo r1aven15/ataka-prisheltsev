@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { GlobeView } from '../game/globeView';
 import { hasSave } from '../logic/save';
 import { useGame } from '../store/gameStore';
-import { Btn } from './common';
+import { APP_VERSION } from '../logic/updater';
+import { Btn, MusicToggle } from './common';
 import { HelpPanel } from './panels';
 
 export function MainMenu() {
@@ -58,6 +59,7 @@ export function MainMenu() {
             ? Управление
           </Btn>
           <div className="mt-1 flex items-center gap-2">
+            <MusicToggle />
             <span className="ufo-label">графика</span>
             {(['high', 'medium', 'low'] as const).map((level) => (
               <button
@@ -75,7 +77,7 @@ export function MainMenu() {
         </div>
 
         <div className="flex items-end justify-between">
-          <span className="ufo-label">v1.0.0 · three.js + react · офлайн-режим</span>
+          <span className="ufo-label">v{APP_VERSION} · three.js + react · офлайн-режим</span>
           <span className="ufo-label hidden md:block">© земной совет обороны, 1999</span>
         </div>
       </div>

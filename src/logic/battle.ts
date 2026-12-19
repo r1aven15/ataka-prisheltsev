@@ -118,6 +118,7 @@ export function createBattle(options: BattleOptions): BattleState {
     fires: [],
     events: [],
     pickups: map.pickups.map((pickup, index) => ({ id: `p-${index}`, x: pickup.x, y: pickup.y, kind: pickup.kind, taken: false })),
+    contact: false,
     loot: {}
   };
 
@@ -198,6 +199,7 @@ export function moveUnit(state: BattleState, unitId: string, path: PathPoint[]):
   let spent = 0;
   const walked: { x: number; y: number }[] = [{ x: unit.x, y: unit.y }];
 
+  unit.overwatch = false;
   for (let i = 1; i < path.length; i++) {
     const step = path[i];
     const stepCostValue = step.cost - path[i - 1].cost;
@@ -226,6 +228,7 @@ export function moveUnit(state: BattleState, unitId: string, path: PathPoint[]):
 
   state.events.push({ type: 'move', id: unit.id, path: walked });
   computeVisibility(state);
+  state.contact = hasContact(state);
   collectPickups(state, unit, walked);
   return { ok: true, cost: spent, interrupted };
 }
@@ -285,6 +288,27 @@ function reactionFire(state: BattleState, mover: BattleUnit): boolean {
     return true;
   }
   return false;
+}
+
+/** Есть ли у отряда визуальный контакт с пришельцами. */
+export function hasContact(state: BattleState): boolean {
+  for (const soldier of aliveSquad(state)) {
+    for (const alien of aliveAliens(state)) {
+      if (canSee(state, soldier.id, alien.id)) return true;
+    }
+  }
+  return false;
+}
+
+/** Боец встаёт в наблюдение: стреляет по пришельцам в их ход. Нужен запас TU на выстрел. */
+export function setOverwatch(state: BattleState, unitId: string): boolean {
+  const unit = state.units.find((u) => u.id === unitId);
+  if (!unit || !unit.alive || unit.faction !== 'xcom') return false;
+  const weapon = registry.weapon(unit.weaponId);
+  if (unit.tu < weapon.tuSnap || unit.ammo <= 0) return false;
+  unit.overwatch = true;
+  log(state, `${unit.name}: наблюдение — огонь по движущимся пришельцам.`);
+  return true;
 }
 
 export function shotChance(state: BattleState, shooterId: string, targetId: string, mode: 'snap' | 'aimed'): number {
@@ -514,6 +538,8 @@ function alienAct(state: BattleState, alien: BattleUnit) {
       alien.x = step.x;
       alien.y = step.y;
       alien.tu = Math.max(0, alien.tu - 8);
+      state.events.push({ type: 'move', id: alien.id, path: [{ x: step.x, y: step.y }] });
+      reactionFireAtMover(state, alien);
     }
     return;
   }
@@ -541,30 +567,91 @@ function alienAct(state: BattleState, alien: BattleUnit) {
       alien.y = last.y;
       alien.tu = Math.max(0, alien.tu - last.cost);
       state.events.push({ type: 'move', id: alien.id, path: path.map((p) => ({ x: p.x, y: p.y })) });
-      playerReactionFire(state, alien);
+      reactionFireAtMover(state, alien);
       return;
     }
   }
 
-  // Патруль: один шаг в соседнюю проходимую клетку (без прохода сквозь стены).
-  const rng = makeRng(state.seed + state.turn * 53 + alien.x * 7 + alien.y * 3);
+  patrolStep(state, alien);
+}
+
+/**
+ * Патруль: один шаг в соседнюю проходимую клетку (без прохода сквозь стены).
+ * Если отряд близко, пришелец идёт в его сторону — иначе контакта пришлось бы ждать очень долго.
+ */
+function patrolStep(state: BattleState, alien: BattleUnit) {
+  const goal = nearestKnownTarget(state, alien);
+  // Пришельцы агрессивны: идут на отряд почти через всю карту, иначе бой не начнётся.
+  const hunting = goal ? distance(alien.x, alien.y, goal.x, goal.y) < 62 : false;
   const steps = [
     [1, 0],
     [-1, 0],
     [0, 1],
     [0, -1]
   ];
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const [dx, dy] = steps[rng.int(4)];
-    const nx = alien.x + dx;
-    const ny = alien.y + dy;
-    if (!isWalkable(state.map, nx, ny) || unitAt(state, nx, ny)) continue;
-    alien.x = nx;
-    alien.y = ny;
-    alien.tu = Math.max(0, alien.tu - 6);
-    state.events.push({ type: 'move', id: alien.id, path: [{ x: nx, y: ny }] });
-    break;
+  const candidates = steps
+    .map(([dx, dy]) => ({ x: alien.x + dx, y: alien.y + dy }))
+    .filter((point) => isWalkable(state.map, point.x, point.y) && !unitAt(state, point.x, point.y));
+  if (!candidates.length) return;
+
+  const rng = makeRng(state.seed + state.turn * 53 + alien.x * 7 + alien.y * 3);
+  // В погоне шагаем по кратчайшему пути: иначе пришелец застревает в стенах НЛО.
+  const step = (hunting && goal ? stepToward(state, alien, goal) : null) ?? candidates[rng.int(candidates.length)];
+
+  alien.x = step.x;
+  alien.y = step.y;
+  alien.tu = Math.max(0, alien.tu - 6);
+  state.events.push({ type: 'move', id: alien.id, path: [{ x: step.x, y: step.y }] });
+  reactionFireAtMover(state, alien);
+}
+
+/**
+ * Первый шаг по кратчайшему пути к цели: BFS от цели до соседей пришельца.
+ * Обходит стены и двери НЛО, не наступая на занятые клетки.
+ */
+function stepToward(state: BattleState, alien: BattleUnit, goal: { x: number; y: number }): { x: number; y: number } | null {
+  const { map } = state;
+  if (!isWalkable(map, goal.x, goal.y)) return null;
+  const blocked = occupied(state, alien.id);
+  const steps = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1]
+  ];
+  const around = new Set<number>();
+  for (const [dx, dy] of steps) {
+    const x = alien.x + dx;
+    const y = alien.y + dy;
+    if (!isWalkable(map, x, y) || blocked.has(idx(map, x, y))) continue;
+    around.add(idx(map, x, y));
   }
+  if (!around.size) return null;
+
+  const start = idx(map, goal.x, goal.y);
+  const prev = new Map<number, number>([[start, -1]]);
+  const queue = [start];
+  let found = -1;
+  while (queue.length && prev.size < 8000) {
+    const current = queue.shift()!;
+    if (around.has(current)) {
+      found = current;
+      break;
+    }
+    const cx = current % map.w;
+    const cy = Math.floor(current / map.w);
+    for (const [dx, dy] of steps) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (!isWalkable(map, nx, ny)) continue;
+      const next = idx(map, nx, ny);
+      if (blocked.has(next) || prev.has(next)) continue;
+      prev.set(next, current);
+      queue.push(next);
+    }
+  }
+  if (found < 0) return null;
+  return { x: found % map.w, y: Math.floor(found / map.w) };
 }
 
 function nearestKnownTarget(state: BattleState, alien: BattleUnit): { x: number; y: number } | null {
@@ -576,16 +663,29 @@ function nearestKnownTarget(state: BattleState, alien: BattleUnit): { x: number;
   return { x: closest.x, y: closest.y };
 }
 
-/** Реакционный огонь отряда по движущемуся пришельцу. */
-function playerReactionFire(state: BattleState, mover: BattleUnit) {
+/**
+ * Реакционный огонь отряда по движущемуся пришельцу.
+ * Стреляют только бойцы в наблюдении, каждый выстрел тратит TU; шанс зависит от реакции.
+ */
+export function reactionFireAtMover(state: BattleState, mover: BattleUnit) {
+  if (!mover.alive) return;
   for (const soldier of aliveSquad(state)) {
+    if (!soldier.overwatch) continue;
     const weapon = registry.weapon(soldier.weaponId);
-    if (soldier.tu < weapon.tuSnap || soldier.ammo <= 0) continue;
+    if (soldier.tu < weapon.tuSnap || soldier.ammo <= 0) {
+      soldier.overwatch = false;
+      continue;
+    }
     if (!canSee(state, soldier.id, mover.id)) continue;
-    const chance = Math.min(65, Math.max(10, soldier.reaction * 0.9));
+    const chance = Math.min(80, Math.max(12, soldier.reaction * 1.1 - 8));
     const rng = makeRng(state.seed + state.turn * 313 + soldier.x * 19 + mover.x * 23 + mover.y * 5);
-    if (!rng.chance(chance)) continue;
+    if (!rng.chance(chance)) {
+      log(state, `${soldier.name}: не успел среагировать.`);
+      continue;
+    }
     shoot(state, soldier.id, mover.id, 'snap', true);
+    log(state, `${soldier.name}: реакционный огонь по ${mover.name}.`);
+    if (soldier.tu < weapon.tuSnap) soldier.overwatch = false;
     if (!mover.alive) return;
   }
 }
@@ -598,6 +698,13 @@ export function beginAlienTurn(state: BattleState): void {
   state.alienCursor = 0;
   log(state, `Ход ${state.turn}: пришельцы действуют.`);
   for (const alien of aliveAliens(state)) alien.tu = alien.maxTu;
+
+  // Бойцы, сохранившие очки действий, автоматически встают в наблюдение.
+  for (const soldier of aliveSquad(state)) {
+    const weapon = registry.weapon(soldier.weaponId);
+    if (soldier.tu >= weapon.tuSnap && soldier.ammo > 0) soldier.overwatch = true;
+  }
+  state.contact = hasContact(state);
 }
 
 /** Один пришелец делает свой ход. Возвращает true, если остались ещё не ходившие. */
@@ -610,6 +717,7 @@ export function alienTurnStep(state: BattleState): boolean {
   state.events = [];
   alienAct(state, aliens[cursor]);
   computeVisibility(state);
+  state.contact = hasContact(state);
   checkOutcome(state);
   return state.outcome === 'ongoing' && (state.alienCursor ?? 0) < aliveAliens(state).length;
 }
@@ -627,6 +735,7 @@ export function finishAlienTurn(state: BattleState): void {
     unit.tu = unit.maxTu;
     unit.energy = Math.min(unit.maxEnergy, unit.energy + 25);
     unit.morale = Math.min(100, unit.morale + 4);
+    unit.overwatch = false;
   }
 
   // Огонь наносит урон в начале хода игрока.
@@ -651,9 +760,37 @@ export function finishAlienTurn(state: BattleState): void {
   log(state, `Ход ${state.turn}: отряд готов действовать.`);
 }
 
+/**
+ * Ход без контакта: пришельцы только патрулируют (один шаг), отряд ищет их
+ * и полностью восстанавливает очки действий. Пошаговый бой начинается после контакта.
+ */
+export function freeSearchTurn(state: BattleState): void {
+  state.turn += 1;
+  state.phase = 'player';
+  state.events = [];
+  for (const alien of aliveAliens(state)) patrolStep(state, alien);
+  for (const unit of aliveSquad(state)) {
+    unit.tu = unit.maxTu;
+    unit.energy = Math.min(unit.maxEnergy, unit.energy + 12);
+    unit.overwatch = false;
+  }
+  computeVisibility(state);
+  state.contact = hasContact(state);
+  log(
+    state,
+    state.contact
+      ? `Ход ${state.turn}: пришельцы замечены — начинается бой.`
+      : `Ход ${state.turn}: пришельцы не обнаружены, отряд продолжает поиск.`
+  );
+}
+
 /** Полный ход пришельцев одним вызовом (для тестов и мгновенного режима). */
 export function endTurn(state: BattleState): void {
   if (state.outcome !== 'ongoing') return;
+  if (!hasContact(state)) {
+    freeSearchTurn(state);
+    return;
+  }
   beginAlienTurn(state);
   while (alienTurnStep(state)) {
     if (state.outcome !== 'ongoing') break;

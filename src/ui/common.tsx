@@ -1,5 +1,6 @@
 /** Базовые элементы интерфейса: панели, кнопки, полосы, уведомления. */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { music } from '../game/music';
 import { useGame } from '../store/gameStore';
 
 export function Btn({
@@ -155,6 +156,26 @@ export function Toasts() {
 
 export function Divider() {
   return <div className="my-2 h-px w-full bg-gradient-to-r from-ufo-line/80 via-ufo-line/30 to-transparent" />;
+}
+
+/** Кнопка звука: включает и выключает процедурную музыку. */
+export function MusicToggle({ className = '' }: { className?: string }) {
+  const [on, setOn] = useState(() => music.isEnabled);
+  return (
+    <button
+      type="button"
+      className={`border border-ufo-line/70 px-2 py-[3px] font-mono text-[10px] uppercase tracking-wide text-ufo-dim hover:border-ufo-accent/60 hover:text-ufo-accent ${className}`}
+      onClick={() => {
+        const enabled = music.toggle();
+        if (enabled) music.init();
+        setOn(enabled);
+      }}
+      data-testid="music-toggle"
+      title={on ? 'Выключить музыку' : 'Включить музыку'}
+    >
+      {on ? '♪ вкл' : '♪ выкл'}
+    </button>
+  );
 }
 
 export function Tag({ children, tone = 'default' }: { children: ReactNode; tone?: 'default' | 'accent' | 'warn' | 'danger' }) {
