@@ -50,14 +50,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Отложить APK (сборка очищает dist)
+        run: |
+          mkdir -p /tmp/apk
+          cp dist/android/*.apk /tmp/apk/
+          ls -l /tmp/apk
       - run: npm ci
       - run: npm run build
       - name: APK рядом с игрой (зеркало)
         run: |
           mkdir -p dist/download
-          cp dist/android/app-release.apk dist/download/app-release.apk
-          cp dist/android/app-debug.apk dist/download/app-debug.apk
-          (cd dist/download && sha256sum app-release.apk app-debug.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cp /tmp/apk/*.apk dist/download/
+          (cd dist/download && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/configure-pages@v5
         with:
           enablement: true
@@ -99,7 +103,8 @@ jobs:
         run: |
           test -f android/app/ataka-release.jks
           test -f android/keystore.properties
-          keytool -list -v -keystore android/app/ataka-release.jks -storepass ataka2026 | grep -E "SHA256|Alias"
+          PASS="$(grep '^storePassword=' android/keystore.properties | cut -d= -f2)"
+          keytool -list -v -keystore android/app/ataka-release.jks -storepass "$PASS" | grep -E "SHA256|Alias"
 
       - run: npm run build
       - run: npx cap sync android
