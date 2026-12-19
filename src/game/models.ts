@@ -207,12 +207,13 @@ export const debrisGeometry = () => new THREE.BoxGeometry(0.5, 0.16, 0.34);
 /** Обломки корабля пришельцев: наклонённая «тарелка» с эмиссивным кольцом. */
 export function buildUfoWreck(): THREE.Group {
   const group = new THREE.Group();
-  const hull = mat(0x39434b, { metalness: 0.6, roughness: 0.5 });
+  const hull = mat(0x4a5761, { metalness: 0.2, roughness: 0.6 });
   const body = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.15, 0.42, 14), hull);
   body.castShadow = true;
   body.receiveShadow = true;
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.85, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x46555f, { metalness: 0.65 }));
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.85, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat(0x5a6b77, { metalness: 0.25, roughness: 0.5 }));
   dome.position.y = 0.2;
+  dome.scale.set(1.05, 0.6, 1.05);
   dome.castShadow = true;
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.045, 6, 28), emissive(0x66f0d0, 1.5));
   ring.rotation.x = Math.PI / 2;

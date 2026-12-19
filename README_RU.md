@@ -7,6 +7,7 @@
 ![Меню](docs/screenshots/01-menu.png)
 ![Глобус](docs/screenshots/02-geo.png)
 ![Бой](docs/screenshots/04-battle.png)
+![Победа](docs/screenshots/08-victory.png)
 
 ## Что уже работает (вертикальный срез)
 
