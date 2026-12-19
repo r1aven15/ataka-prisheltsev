@@ -168,6 +168,30 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     await expect(page.getByTestId('geo-globe')).toBeVisible();
   });
 
+  test('глобус вращается со скоростью времени: пауза → 1× → 30×', async ({ page }) => {
+    await page.getByTestId('menu-new-game').click();
+    // Автопрокрутка включается после простоя; в headless dt урезан, поэтому ждём по счётчику.
+    await page.waitForFunction(() => ((window as unknown as { __GLOBE__?: { idle: number } }).__GLOBE__?.idle ?? 0) > 2.6, undefined, {
+      timeout: 30_000
+    });
+    const angle = () => page.evaluate(() => (window as unknown as { __GLOBE__: { spinAngle: number } }).__GLOBE__.spinAngle);
+    const measure = async () => {
+      const from = await angle();
+      await page.waitForTimeout(1000);
+      return Math.abs((await angle()) - from);
+    };
+
+    const slow = await measure();
+    await page.getByTestId('speed-60').click();
+    const fast = await measure();
+    await page.getByTestId('speed-0').click();
+    const paused = await measure();
+
+    expect(slow).toBeGreaterThan(0);
+    expect(fast).toBeGreaterThan(slow * 3);
+    expect(paused).toBeLessThan(0.02);
+  });
+
   test('сохранение и продолжение игры', async ({ page }) => {
     await page.getByTestId('menu-new-game').click();
     await page.waitForTimeout(1500);

@@ -49,9 +49,11 @@ export function GeoHud() {
     if (!containerRef.current) return;
     const view = new GlobeView(containerRef.current, { onBaseClick: () => setPanel('base'), onUfoClick: () => setPanel(null) }, 'high', true);
     globeRef.current = view;
+    (window as unknown as { __GLOBE__?: GlobeView }).__GLOBE__ = view;
     return () => {
       view.dispose();
       globeRef.current = null;
+      delete (window as unknown as { __GLOBE__?: GlobeView }).__GLOBE__;
     };
   }, []);
 
@@ -67,7 +69,7 @@ export function GeoHud() {
 
   // Глобус крутится тем быстрее, чем больше ускорение времени; на паузе — стоит.
   useEffect(() => {
-    globeRef.current?.setSpinSpeed(speed === 0 ? 0 : Math.min(10, speed / 6));
+    globeRef.current?.setSpinSpeed(speed / 2);
   }, [speed]);
 
   const ufo = geo.ufo;

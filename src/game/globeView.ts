@@ -234,9 +234,14 @@ export class GlobeView {
     group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
   }
 
-  /** Скорость автопрокрутки глобуса: 0 — стоит, 1 — обычная, 30 — быстро. */
+  /** Скорость автопрокрутки глобуса: 0 — стоит, 1 — 1×, 30 — 30×. */
   setSpinSpeed(scale: number) {
     this.spinScale = scale;
+  }
+
+  /** Текущий угол поворота — для тестов и отладки. */
+  get spinAngle(): number {
+    return this.spin;
   }
 
   setGeo(geo: GeoState) {
@@ -344,12 +349,14 @@ export class GlobeView {
   private update = (dt: number, elapsed: number) => {
     this.idle += dt;
     if (!this.dragging) {
-      this.spin += (this.velocity + (this.idle > 2.5 ? 0.05 * this.spinScale : 0)) * dt * 60;
+      // Автопрокрутка — в радианах в секунду; инерция после броска остаётся «покадровой».
+      const autoSpin = this.idle > 2.5 ? Math.min(1, 0.05 * this.spinScale) : 0;
+      this.spin += this.velocity * dt * 60 + autoSpin * dt;
       this.velocity *= 0.94;
     }
     this.globeGroup.rotation.y = this.spin;
     this.globeGroup.rotation.x = this.tilt;
-    this.clouds.rotation.y += dt * 0.02 * Math.max(0.4, this.spinScale);
+    this.clouds.rotation.y += dt * 0.02 * Math.min(4, Math.max(0.6, this.spinScale));
 
     this.distance += (this.desiredDistance - this.distance) * Math.min(1, dt * 5);
     this.engine.camera.position.set(0, 2.2, this.distance);

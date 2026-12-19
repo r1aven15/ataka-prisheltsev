@@ -92,8 +92,11 @@ JDK 17 не подходит: `error: invalid source release: 21`.
 - **Аптечка и смена снаряжения не тратят TU.** `useMedkit` больше не списывает 12 TU.
   `changeWeapon/changeArmor/addItemToSoldier/removeItemFromSoldier` в сторе вызывают
   `syncBattleEquipment()` — правки рюкзака сразу применяются к юниту на карте (новое оружие заряжено).
-- **Глобус**: `GlobeView.setSpinSpeed(scale)`, `GeoHud` передаёт `speed / 6` (1× → 0.33, 30× → 5);
-  на паузе `0`. Часы в шапке глобуса больше не `hidden sm:block`.
+- **Глобус**: `GlobeView.setSpinSpeed(scale)`, `GeoHud` передаёт `speed / 2` (1× → 1, 30× → 30, пауза → 0),
+  автопрокрутка `min(1, 0.05 * scale)` рад/с. Часы в шапке глобуса больше не `hidden sm:block`.
+  Для тестов `window.__GLOBE__` с геттером `spinAngle` и полем `idle`.
+  В headless `dt` урезан до 0.05 с и кадров мало, поэтому `idle` растёт медленнее реального времени —
+  в e2e ждите `waitForFunction(idle > 2.6)`, а не `waitForTimeout(3000)`.
 - Не вкладывайте `Btn` в `button`: кнопка «заряд» обёрнута в `<span onClick={stopPropagation}>`,
   иначе клик по оружию открывал рюкзак при перезарядке.
 - Тест обновления не должен содержать номер версии: `toContainText(/версия \d+\.\d+/)`.
