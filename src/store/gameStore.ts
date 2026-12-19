@@ -88,6 +88,14 @@ const initialGeo = createGeo(1);
 
 let toastId = 0;
 
+/** Если выбранный боец погиб, выбираем следующего живого. */
+const ensureSelection = (battle: BattleState) => {
+  const current = battle.units.find((u) => u.id === battle.selectedId);
+  if (current?.alive) return;
+  const next = battle.units.find((u) => u.faction === 'xcom' && u.alive);
+  battle.selectedId = next ? next.id : null;
+};
+
 export const useGame = create<GameStore>((set, get) => ({
   screen: 'menu',
   geo: initialGeo,
@@ -280,6 +288,7 @@ export const useGame = create<GameStore>((set, get) => ({
       return;
     }
     if (result.interrupted) get().pushToast(`${unit.name}: движение прервано — реакционный огонь!`, 'warn');
+    ensureSelection(battle);
     checkOutcome(battle);
     set({ battle: { ...battle } });
     if (battle.outcome !== 'ongoing') get().finishBattle();
@@ -291,6 +300,7 @@ export const useGame = create<GameStore>((set, get) => ({
     const shooter = battle.units.find((u) => u.id === battle.selectedId)!;
     const result = shoot(battle, battle.selectedId, targetId, mode);
     if (!result.log) return;
+    ensureSelection(battle);
     set({ battle: { ...battle } });
     get().pushToast(`${shooter.name}: ${result.hit ? `попадание, ${result.damage}` : 'промах'} (шанс ${result.chance}%)`, result.hit ? 'good' : 'warn');
     if (battle.outcome !== 'ongoing') get().finishBattle();
@@ -304,6 +314,7 @@ export const useGame = create<GameStore>((set, get) => ({
       get().pushToast('Граната недоступна: нет заряда, мало TU или слишком далеко.', 'warn');
       return;
     }
+    ensureSelection(battle);
     set({ battle: { ...battle } });
     get().pushToast(`Взрыв: суммарный урон ${result.damage}.`, 'good');
     if (battle.outcome !== 'ongoing') get().finishBattle();
@@ -325,6 +336,7 @@ export const useGame = create<GameStore>((set, get) => ({
       const current = get().battle;
       if (!current || current.outcome !== 'ongoing') break;
       more = alienTurnStep(current);
+      ensureSelection(current);
       set({ battle: { ...current } });
       if (current.outcome !== 'ongoing') {
         get().finishBattle();
@@ -336,6 +348,7 @@ export const useGame = create<GameStore>((set, get) => ({
     const current = get().battle;
     if (!current || current.outcome !== 'ongoing') return;
     finishAlienTurn(current);
+    ensureSelection(current);
     set({ battle: { ...current } });
     if (current.outcome !== 'ongoing') get().finishBattle();
     else get().saveNow();
