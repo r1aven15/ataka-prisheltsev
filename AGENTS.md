@@ -77,3 +77,16 @@ JDK 17 не подходит: `error: invalid source release: 21`.
   броня); помощники `box`, `capsule`, `cylinder`.
 - Тесты: `tests/unit/market.test.ts`, `tests/unit/countries.test.ts`; e2e — рынок, штаб, наблюдение.
   Полный бой в e2e идёт до 40 ходов: `test.setTimeout(240_000)`.
+
+## 1.3.1 — мобильная вёрстка и проверка обновлений
+
+- **HUD боя адаптивный**: контейнер `flex flex-wrap sm:flex-nowrap`, карточка бойца `order-1 w-full sm:order-3`,
+  оружие `order-2`, действия `order-3 flex-1`, отряд `order-4` (на телефоне — горизонтальная лента
+  `flex-row flex-wrap`). Теги `Tag` принимают `className`.
+- **Не прячьте кнопки классом `hidden`**: `Btn` подставляет `ufo-btn` с `display: inline-flex`, и `hidden`
+  проигрывает по каскаду. Оборачивайте в `<div className="hidden sm:block">`.
+- **Тосты** держите вне контейнеров с `backdrop-blur`/`backdrop-filter`: они создают containing block,
+  и `position: fixed` начинает считаться от панели (тосты прилипали к нижнему краю).
+- **Проверка обновлений**: тег релиза — `latest`, версия в названии («АТАКА ПРИШЕЛЬЦЕВ 1.3.0»),
+  `checkForUpdate` берёт номер из названия, если тег не числовой (`tests/unit/updater.test.ts`).
+- Скриншоты для приёмки: `21-geo-mobile.png`, `24-battle-mobile.png` (360×800), `23-geo-mobile-412.png`.
