@@ -475,3 +475,22 @@ test('экономика базы: исследование за деньги, �
   await page.screenshot({ path: `${SHOTS}/14-update.png` });
   expect(errors).toHaveLength(0);
 });
+
+test('офлайн: PWA запускается без сети из кеша service worker', async ({ page, context }) => {
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  // Ждём установки service worker, затем уходим в офлайн и перезагружаемся.
+  const ready = await page.evaluate(() =>
+    Promise.race([
+      navigator.serviceWorker.ready.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 15_000))
+    ])
+  );
+  expect(ready).toBe(true);
+  await page.waitForTimeout(1500);
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'load' });
+  await expect(page.getByTestId('menu-new-game')).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: `${SHOTS}/15-offline.png` });
+  await context.setOffline(false);
+});

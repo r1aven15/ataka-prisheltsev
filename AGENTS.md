@@ -7,7 +7,7 @@
 ## Команды
 - `npm run dev` — dev-сервер на `http://localhost:12000` (0.0.0.0).
 - `npm run build` — `tsc --noEmit` + vite build в `dist/` (PWA, service worker).
-- `npm test` — типы + 50 юнит-тестов (`tests/unit`).
+- `npm test` — типы + 64 юнит-теста (`tests/unit`).
 - `npm run test:e2e` — Playwright, конфиг `playwright.config.ts`, preview на 4173, скриншоты в `docs/screenshots`.
 - `npm run android:apk` — сборка debug + release APK в `dist/android/` (`app-debug.apk`, `app-release.apk`).
 
@@ -43,6 +43,19 @@ JDK 17 не подходит: `error: invalid source release: 21`.
 - Скриншоты e2e-тестов перезаписывают `docs/screenshots` — их стоит коммитить как доказательство прогона.
 - `dist/` в .gitignore, но `dist/android/app-debug.apk` добавлен принудительно (`git add -f`), vite build
   очищает `dist` — APK копировать после сборки.
+
+## Уроки версии 1.2
+- Карта боя по умолчанию 100×100 (`DEFAULT_MAP_W/H`): генерация ~200 мс, поэтому `startMission` асинхронный
+  и показывает `LoadingScreen`. Тесты ждут `battle-stage`, а не фиксированную задержку.
+- `registry.item(id)` возвращает первый предмет для неизвестного id — для заказов мастерской использовать
+  `productionCatalog(geo).find(...)`, иначе любое оружие превращается в гранату.
+- Исследования платные: `researchBlocker()` проверяет деньги, склад и предыдущие темы. В тестах темы с
+  `requires` нужно предварительно положить в `completedResearch`.
+- Артефакты подбираются в `moveUnit` через `collectPickups(state, unit, walked)`; отдельный вызов не нужен.
+- Мини-карта позиционируется ниже шапки (`top-9`): иначе перехватывает клики по кнопке «отход».
+- e2e-тап по клетке проверяем через `view.pick(screen.x, screen.y)` — проекция центра клетки может попасть
+  в дерево перед ней, и тогда проверка «боец сдвинулся» падает случайно.
+- Трофеи с задания считает `battleSalvage()` в `src/logic/battle.ts` и `applyBattleReport()` в геоскейпе.
 
 ## CI
 `.github/workflows/deploy.yml`: job `test` (типы, vitest, playwright), `pages` (GitHub Pages), `android`
