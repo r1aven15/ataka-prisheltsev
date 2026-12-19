@@ -65,6 +65,11 @@ export function GeoHud() {
     return () => window.clearInterval(timer);
   }, [speed, advance]);
 
+  // Глобус крутится тем быстрее, чем больше ускорение времени; на паузе — стоит.
+  useEffect(() => {
+    globeRef.current?.setSpinSpeed(speed === 0 ? 0 : Math.min(10, speed / 6));
+  }, [speed]);
+
   const ufo = geo.ufo;
   const detected = ufo ? ufo.detected || ufo.crashed : false;
   const squadReady = geo.soldiers.filter((s) => s.alive).length;
@@ -83,7 +88,7 @@ export function GeoHud() {
           <span className="text-[11px] font-bold tracking-[0.14em] text-ufo-accent sm:text-[12px] sm:tracking-[0.18em]">
             АТАКА ПРИШЕЛЬЦЕВ
           </span>
-          <span className="hidden font-mono text-[11px] text-ufo-text/80 sm:block" data-testid="geo-clock">
+          <span className="font-mono text-[10px] text-ufo-text/80 sm:text-[11px]" data-testid="geo-clock">
             {formatDate(geo.time)}
           </span>
           <span className="font-mono text-[11px] text-ufo-warm" data-testid="geo-money">

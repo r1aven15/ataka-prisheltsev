@@ -229,6 +229,64 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     expect(ammo).toMatch(/\d+/);
     await page.screenshot({ path: `${SHOTS}/07-android-20x9.png` });
   });
+
+  test('HUD боя компактный: карта занимает большую часть экрана', async ({ page }) => {
+    await page.setViewportSize({ width: 915, height: 412 });
+    await page.getByTestId('menu-new-game').click();
+    await page.waitForTimeout(1200);
+    await page.getByTestId('geo-start-mission').click();
+    await page.waitForTimeout(2500);
+
+    const unit = await page.getByTestId('hud-unit').boundingBox();
+    const actions = await page.getByTestId('hud-move').boundingBox();
+    // Две плотные строки HUD не должны съедать больше трети экрана.
+    expect(unit!.height).toBeLessThan(412 * 0.3);
+    expect(actions!.y + actions!.height).toBeLessThanOrEqual(412);
+    await page.screenshot({ path: `${SHOTS}/26-hud-compact-landscape.png` });
+
+    await page.getByTestId('hud-collapse').click();
+    await expect(page.getByTestId('hud-compact')).toBeVisible();
+    const collapsed = await page.getByTestId('hud-compact').boundingBox();
+    expect(collapsed!.height).toBeLessThan(46);
+    await page.screenshot({ path: `${SHOTS}/27-hud-collapsed.png` });
+
+    await page.getByTestId('hud-expand').click();
+    await expect(page.getByTestId('hud-move')).toBeVisible();
+
+    // Рюкзак прямо из HUD: смена оружия не тратит очки действия и сразу видна в бою.
+    const before = await page.evaluate(() => {
+      const state = (window as unknown as { __GAME__: any }).__GAME__.getState();
+      const unit = state.battle.units.find((u: any) => u.id === state.battle.selectedId);
+      return { tu: unit.tu, weaponId: unit.weaponId };
+    });
+    await page.getByTestId('hud-weapon').click();
+    await expect(page.getByTestId('panel-loadout')).toBeVisible();
+    const target = before.weaponId === 'pistol' ? 'rifle' : 'pistol';
+    await page.getByTestId('loadout-weapon-select').selectOption(target);
+    await page.getByTestId('panel-loadout').getByLabel('Закрыть').click();
+    const after = await page.evaluate(() => {
+      const state = (window as unknown as { __GAME__: any }).__GAME__.getState();
+      const unit = state.battle.units.find((u: any) => u.id === state.battle.selectedId);
+      return { tu: unit.tu, weaponId: unit.weaponId, ammo: unit.ammo };
+    });
+    expect(after.weaponId).toBe(target);
+    expect(after.tu).toBe(before.tu);
+    expect(after.ammo).toBeGreaterThan(0);
+  });
+
+  test('мобильная вёрстка боя 360×800 без горизонтальной прокрутки', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.getByTestId('menu-new-game').click();
+    await page.waitForTimeout(1200);
+    await page.getByTestId('geo-start-mission').click();
+    await page.waitForTimeout(2500);
+
+    await expect(page.getByTestId('hud-unit')).toBeVisible();
+    await expect(page.getByTestId('hud-end-turn')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${SHOTS}/24-battle-mobile.png` });
+  });
 });
 
 test('полный бой до победы: ИИ пришельцев наступает, отряд зачищает карту', async ({ page }) => {
@@ -478,7 +536,8 @@ test('экономика базы: исследование за деньги, �
   // Проверка обновлений открывается и показывает версию.
   await page.getByTestId('geo-update').click();
   await expect(page.getByTestId('panel-update')).toBeVisible();
-  await expect(page.getByTestId('panel-update')).toContainText('версия 1.3');
+  // Версия берётся из сборки — тест не должен ломаться на каждом релизе.
+  await expect(page.getByTestId('panel-update')).toContainText(/версия \d+\.\d+/);
   await page.screenshot({ path: `${SHOTS}/14-update.png` });
   expect(errors).toHaveLength(0);
 });

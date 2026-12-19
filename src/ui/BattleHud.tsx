@@ -5,7 +5,7 @@ import { pathFor, reachableFor, shotChance } from '../logic/battle';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
-import { Bar, Btn, MusicToggle, Panel, Stat, Tag, Toasts } from './common';
+import { Bar, Btn, MusicToggle, Panel, Tag, Toasts } from './common';
 import { DossierPanel, HelpPanel, LoadoutPanel } from './panels';
 
 type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade';
@@ -87,6 +87,28 @@ const WEAPON_GLYPH: Record<string, string> = {
   plasma: '☄'
 };
 
+const BAR_TONE: Record<string, string> = {
+  hp: 'bg-emerald-400',
+  tu: 'bg-sky-400',
+  energy: 'bg-amber-400',
+  morale: 'bg-violet-400'
+};
+
+function MiniBar({ label, value, max, tone }: { label: string; value: number; max: number; tone: keyof typeof BAR_TONE }) {
+  const pct = Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
+  return (
+    <span className="flex shrink-0 items-center gap-1" title={`${label}: ${Math.round(value)}/${Math.round(max)}`}>
+      <span className="text-[8.5px] uppercase tracking-wide text-ufo-dim">{label}</span>
+      <span className="relative h-1.5 w-9 overflow-hidden bg-black/60 sm:w-12">
+        <span className={`absolute inset-y-0 left-0 ${BAR_TONE[tone]}`} style={{ width: `${pct}%` }} />
+      </span>
+      <span className="font-mono text-[9px] text-ufo-text/85">
+        {Math.round(value)}/{Math.round(max)}
+      </span>
+    </span>
+  );
+}
+
 export function BattleHud() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<BattleView | null>(null);
@@ -105,6 +127,7 @@ export function BattleHud() {
 
   const [mode, setMode] = useState<Mode>('move');
   const [panel, setPanel] = useState<PanelKind>(null);
+  const [compact, setCompact] = useState(false);
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [hoverCost, setHoverCost] = useState<number | null>(null);
   const [banner, setBanner] = useState<{ text: string; hint: string; tone: 'player' | 'alien' } | null>(null);
@@ -340,200 +363,192 @@ export function BattleHud() {
           )}
         </div>
 
-        {/* HUD */}
-        <footer className="pointer-events-auto border-t border-ufo-line/80 bg-ufo-deep/90 backdrop-blur">
-          <div className="flex flex-wrap items-stretch gap-1.5 px-1.5 py-1.5 sm:flex-nowrap">
-            {/* Оружие */}
-            <div
-              className="ufo-panel-flat order-2 flex w-[84px] shrink-0 flex-col justify-between px-1.5 py-1.5 sm:order-1 sm:w-[104px] sm:px-2"
-              data-testid="hud-weapon"
-            >
-              <div>
-                <div className="ufo-label">оружие</div>
-                <div className="truncate text-[11px] text-ufo-text">{weapon?.short ?? '—'}</div>
-              </div>
-              <div className="my-0.5 text-center text-[22px] leading-none">{weapon ? WEAPON_GLYPH[weapon.id] ?? '🔫' : '—'}</div>
-              <div className="text-center font-mono text-[16px] leading-none text-ufo-accent" data-testid="hud-ammo">
-                {selected ? selected.ammo : 0}
-                <span className="text-[11px] text-ufo-dim">/{weapon?.ammo ?? 0}</span>
-              </div>
-              <div className="text-center font-mono text-[9px] text-ufo-dim">запас: {selected?.ammoReserve ?? 0}</div>
-              <Btn
-                className="mt-1 w-full !min-h-[26px] !text-[9px]"
-                disabled={battle.phase !== 'player'}
-                onClick={reloadWeapon}
-                testId="hud-reload"
+        {/* HUD: две плотные строки — карта должна занимать максимум экрана */}
+        <footer className="pointer-events-auto border-t border-ufo-line/80 bg-ufo-deep/92 backdrop-blur">
+          {compact ? (
+            <div className="flex items-center gap-2 px-1.5 py-1" data-testid="hud-compact">
+              <button
+                type="button"
+                onClick={() => setCompact(false)}
+                className="min-h-[26px] border border-ufo-line/70 px-2 text-[10px] text-ufo-accent"
+                data-testid="hud-expand"
+                title="Развернуть панель"
               >
-                <span className="sm:hidden">заряд</span>
-                <span className="hidden sm:inline">перезарядка</span>
-              </Btn>
-            </div>
-
-            {/* Действия */}
-            <div className="order-3 grid min-w-0 flex-1 grid-cols-3 gap-1 sm:order-2 sm:w-[236px] sm:flex-none">
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                active={mode === 'move'}
-                disabled={battle.phase !== 'player'}
-                onClick={() => activate('move')}
-                testId="hud-move"
-              >
-                идти
-              </Btn>
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                active={selected?.stance === 'crouch'}
-                disabled={battle.phase !== 'player'}
-                onClick={toggleStance}
-                testId="hud-crouch"
-              >
-                присесть
-              </Btn>
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                active={mode === 'shoot-aimed'}
-                disabled={battle.phase !== 'player'}
-                onClick={() => activate('shoot-aimed')}
-                testId="hud-aim"
-              >
-                прицел
-              </Btn>
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                active={mode === 'shoot-snap'}
-                disabled={battle.phase !== 'player'}
-                onClick={() => activate('shoot-snap')}
-                testId="hud-shoot"
-              >
-                выстрел
-              </Btn>
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                active={mode === 'grenade'}
-                disabled={battle.phase !== 'player' || !selected || selected.grenades <= 0}
-                onClick={() => activate('grenade')}
-                testId="hud-grenade"
-              >
-                граната
-              </Btn>
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                disabled={battle.phase !== 'player' || !selected || selected.medkits <= 0}
-                onClick={useMedkit}
-                testId="hud-medkit"
-              >
-                аптечка
-              </Btn>
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                disabled={battle.phase !== 'player' || !selected}
-                onClick={() => selected && openLoadout(selected.id)}
-                testId="hud-loadout"
-              >
-                рюкзак
-              </Btn>
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                active={!!selected?.overwatch}
-                disabled={battle.phase !== 'player' || !selected}
-                onClick={toggleOverwatch}
-                testId="hud-overwatch"
-                title="Наблюдение: боец стреляет по движущимся пришельцам в их ход"
-              >
-                {selected?.overwatch ? 'наблюд. ●' : 'наблюд.'}
-              </Btn>
-              <Btn
-                className="!min-h-[40px] !px-1 !text-[9px]"
-                variant="warm"
-                disabled={battle.phase !== 'player'}
-                onClick={() => void endTurn()}
-                testId="hud-end-turn"
-              >
-                конец хода
-              </Btn>
-            </div>
-
-            {/* Карточка бойца */}
-            <div
-              className="ufo-panel-flat order-1 flex w-full min-w-0 flex-col justify-between px-2 py-1.5 sm:order-3 sm:w-auto sm:flex-1"
-              data-testid="hud-unit"
-            >
-              {selected ? (
+                ▲
+              </button>
+              <span className="min-w-0 truncate text-[11px] text-ufo-text" data-testid="hud-unit-name">
+                {selected?.name ?? '—'}
+              </span>
+              {selected && (
                 <>
-                  <div className="flex items-baseline gap-2">
-                    <span className="truncate text-[13px] text-ufo-text" data-testid="hud-unit-name">
+                  <MiniBar label="HP" value={selected.hp} max={selected.maxHp} tone="hp" />
+                  <MiniBar label="TU" value={selected.tu} max={selected.maxTu} tone="tu" />
+                  <span className="ml-auto shrink-0 font-mono text-[10px] text-ufo-accent" data-testid="hud-ammo">
+                    {selected.ammo}/{weapon?.ammo ?? 0}
+                  </span>
+                  <Btn
+                    className="!min-h-[26px] !px-2 !text-[9px]"
+                    variant="warm"
+                    disabled={battle.phase !== 'player'}
+                    onClick={() => void endTurn()}
+                    testId="hud-end-turn"
+                  >
+                    конец хода
+                  </Btn>
+                </>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* Строка 1: боец, полосы, статы, отряд */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1.5 pt-1" data-testid="hud-unit">
+                {selected ? (
+                  <>
+                    <span className="max-w-[26vw] truncate text-[12px] text-ufo-text sm:max-w-none" data-testid="hud-unit-name">
                       {selected.name}
                     </span>
-                    <span className="ufo-label">{selected.stance === 'crouch' ? 'присел' : 'стоя'}</span>
+                    <span className="ufo-label hidden shrink-0 sm:inline">{selected.stance === 'crouch' ? 'присел' : 'стоя'}</span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <MiniBar label="HP" value={selected.hp} max={selected.maxHp} tone="hp" />
+                      <MiniBar label="TU" value={selected.tu} max={selected.maxTu} tone="tu" />
+                      <span className="hidden min-[420px]:contents">
+                        <MiniBar label="ЭН" value={selected.energy} max={selected.maxEnergy} tone="energy" />
+                        <MiniBar label="МР" value={selected.morale} max={100} tone="morale" />
+                      </span>
+                    </div>
+                    <span className="hidden font-mono text-[9px] text-ufo-dim sm:inline">
+                      МЕТ {selected.aim} · РЕА {selected.reaction} · БРО {selected.armor} · УБИТО {selected.kills}
+                    </span>
                     <button
                       type="button"
-                      className="ml-auto border border-ufo-line/60 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-ufo-dim hover:border-ufo-accent/60 hover:text-ufo-accent"
+                      className="hidden border border-ufo-line/60 px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-ufo-dim hover:border-ufo-accent/60 hover:text-ufo-accent sm:inline-block"
                       onClick={() => viewRef.current?.centerOn(selected.x, selected.y)}
                       data-testid="hud-center"
                     >
                       к бойцу
                     </button>
-                    <span className="font-mono text-[10px] text-ufo-dim">
-                      {selected.tu}/{selected.maxTu} TU
-                    </span>
-                  </div>
-                  <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
-                    <Bar label="HP" value={selected.hp} max={selected.maxHp} compact />
-                    <Bar label="TU" value={selected.tu} max={selected.maxTu} color="blue" compact />
-                    <Bar label="Энергия" value={selected.energy} max={selected.maxEnergy} color="warm" compact />
-                    <Bar label="Мораль" value={selected.morale} max={100} color="violet" compact />
-                  </div>
-                  <div className="mt-1 grid grid-cols-4 gap-x-2">
-                    <Stat label="Метк." value={selected.aim} />
-                    <Stat label="Реакц." value={selected.reaction} />
-                    <Stat label="Броня" value={selected.armor} />
-                    <Stat label="Убито" value={selected.kills} />
-                  </div>
-                </>
-              ) : (
-                <p className="text-[11px] text-ufo-dim">Выберите бойца на карте или в списке отряда.</p>
-              )}
-            </div>
+                  </>
+                ) : (
+                  <span className="text-[11px] text-ufo-dim">Выберите бойца на карте или в списке отряда.</span>
+                )}
 
-            {/* Отряд */}
-            <div
-              className="order-4 flex w-full shrink-0 flex-row flex-wrap gap-0.5 sm:w-[124px] sm:flex-col sm:flex-nowrap"
-              data-testid="hud-squad-list"
-            >
-              <button
-                type="button"
-                onClick={nextSoldier}
-                disabled={battle.phase !== 'player'}
-                className="border border-ufo-accent/50 bg-ufo-accent/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-ufo-accent disabled:border-ufo-line/50 disabled:bg-transparent disabled:text-ufo-dim"
-                data-testid="hud-next"
-              >
-                следующий ▸
-              </button>
-              {squad.map((unit) => (
                 <button
-                  key={unit.id}
                   type="button"
-                  onClick={() => selectUnit(unit.id)}
-                  className={`flex flex-1 items-center gap-1 border px-1 py-0.5 text-left sm:flex-none ${
-                    battle.selectedId === unit.id
-                      ? 'border-ufo-accent bg-ufo-accent/10'
-                      : unit.alive
-                        ? 'border-ufo-line/70'
-                        : 'border-ufo-danger/40 opacity-50'
-                  }`}
-                  data-testid={`squad-${unit.id}`}
+                  onClick={() => setCompact(true)}
+                  className="ml-auto shrink-0 border border-ufo-line/60 px-1.5 py-0.5 text-[9px] text-ufo-dim sm:ml-0"
+                  data-testid="hud-collapse"
+                  title="Свернуть панель — карта станет больше"
                 >
-                  <span className="min-w-0 flex-1 truncate text-[10px] text-ufo-text">
-                    {unit.overwatch ? <span className="text-ufo-accent">◉ </span> : null}
-                    {unit.name}
-                  </span>
-                  <span className={`font-mono text-[9px] ${unit.hp / unit.maxHp < 0.35 ? 'text-ufo-danger' : 'text-ufo-accent'}`}>
-                    {Math.max(0, unit.hp)}
-                  </span>
+                  ▼
                 </button>
-              ))}
-            </div>
-          </div>
+                <div className="flex min-w-0 max-w-full basis-full items-center gap-1 sm:ml-auto sm:max-w-[46%] sm:basis-auto" data-testid="hud-squad-list">
+                  <button
+                    type="button"
+                    onClick={nextSoldier}
+                    disabled={battle.phase !== 'player'}
+                    className="shrink-0 border border-ufo-accent/50 bg-ufo-accent/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-ufo-accent disabled:border-ufo-line/50 disabled:bg-transparent disabled:text-ufo-dim"
+                    data-testid="hud-next"
+                  >
+                    след. ▸
+                  </button>
+                  <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
+                    {squad.map((unit) => (
+                      <button
+                        key={unit.id}
+                        type="button"
+                        onClick={() => selectUnit(unit.id)}
+                        className={`flex shrink-0 items-center gap-1 border px-1 py-0.5 ${
+                          battle.selectedId === unit.id
+                            ? 'border-ufo-accent bg-ufo-accent/10'
+                            : unit.alive
+                              ? 'border-ufo-line/70'
+                              : 'border-ufo-danger/40 opacity-50'
+                        }`}
+                        data-testid={`squad-${unit.id}`}
+                      >
+                        <span className="text-[10px] text-ufo-text">
+                          {unit.overwatch ? <span className="text-ufo-accent">◉ </span> : null}
+                          {unit.name.split(' ')[0]}
+                        </span>
+                        <span className={`font-mono text-[9px] ${unit.hp / unit.maxHp < 0.35 ? 'text-ufo-danger' : 'text-ufo-accent'}`}>
+                          {Math.max(0, unit.hp)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Строка 2: оружие, действия, конец хода */}
+              <div className="flex flex-wrap items-stretch gap-1 px-1.5 pb-1 pt-1">
+                {/* Клик по оружию открывает рюкзак: смена снаряжения без похода по меню. */}
+                <div
+                  onClick={() => selected && openLoadout(selected.id)}
+                  className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 border border-ufo-line/60 bg-black/25 px-1.5 py-1 hover:border-ufo-accent/60 sm:w-auto sm:min-w-[118px] sm:shrink-0"
+                  data-testid="hud-weapon"
+                  title="Сменить оружие в рюкзаке"
+                >
+                  <span className="text-[16px] leading-none">{weapon ? WEAPON_GLYPH[weapon.id] ?? '🔫' : '—'}</span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[10px] leading-tight text-ufo-text">{weapon?.short ?? '—'}</div>
+                    <div className="font-mono text-[12px] leading-tight text-ufo-accent" data-testid="hud-ammo">
+                      {selected ? selected.ammo : 0}
+                      <span className="text-[9px] text-ufo-dim">/{weapon?.ammo ?? 0}</span>
+                      <span className="ml-1 text-[8.5px] text-ufo-dim">+{selected?.ammoReserve ?? 0}</span>
+                    </div>
+                  </div>
+                  <span className="ml-auto" onClick={(event) => event.stopPropagation()}>
+                    <Btn
+                      className="!min-h-[24px] !px-1.5 !text-[8.5px]"
+                      disabled={battle.phase !== 'player'}
+                      onClick={reloadWeapon}
+                      testId="hud-reload"
+                    >
+                      заряд
+                    </Btn>
+                  </span>
+                </div>
+
+                <div className="grid min-w-0 flex-1 grid-cols-3 gap-1 sm:grid-cols-9">
+                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'move'} disabled={battle.phase !== 'player'} onClick={() => activate('move')} testId="hud-move">
+                    идти
+                  </Btn>
+                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={selected?.stance === 'crouch'} disabled={battle.phase !== 'player'} onClick={toggleStance} testId="hud-crouch">
+                    присесть
+                  </Btn>
+                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'shoot-aimed'} disabled={battle.phase !== 'player'} onClick={() => activate('shoot-aimed')} testId="hud-aim">
+                    прицел
+                  </Btn>
+                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'shoot-snap'} disabled={battle.phase !== 'player'} onClick={() => activate('shoot-snap')} testId="hud-shoot">
+                    выстрел
+                  </Btn>
+                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'grenade'} disabled={battle.phase !== 'player' || !selected || selected.grenades <= 0} onClick={() => activate('grenade')} testId="hud-grenade">
+                    граната
+                  </Btn>
+                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" disabled={battle.phase !== 'player' || !selected || selected.medkits <= 0} onClick={useMedkit} testId="hud-medkit">
+                    аптечка
+                  </Btn>
+                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" disabled={battle.phase !== 'player' || !selected} onClick={() => selected && openLoadout(selected.id)} testId="hud-loadout">
+                    рюкзак
+                  </Btn>
+                  <Btn
+                    className="!min-h-[30px] !px-0.5 !text-[9px]"
+                    active={!!selected?.overwatch}
+                    disabled={battle.phase !== 'player' || !selected}
+                    onClick={toggleOverwatch}
+                    testId="hud-overwatch"
+                    title="Наблюдение: боец стреляет по движущимся пришельцам в их ход"
+                  >
+                    {selected?.overwatch ? 'наблюд. ●' : 'наблюд.'}
+                  </Btn>
+                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px] whitespace-nowrap" variant="warm" disabled={battle.phase !== 'player'} onClick={() => void endTurn()} testId="hud-end-turn">
+                    конец хода
+                  </Btn>
+                </div>
+              </div>
+            </>
+          )}
         </footer>
       </div>
 

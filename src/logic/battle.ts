@@ -365,7 +365,7 @@ export function shoot(
 
   if (hit) {
     const raw = weapon.damage * (0.75 + rng.next() * 0.5);
-    damage = Math.max(1, Math.round(raw - target.armor));
+    damage = Math.max(1, Math.round(raw * (1 - Math.min(70, target.armor) / 100)));
     target.hp -= damage;
     shooter.hits += 1;
     if (target.hp <= 0) {
@@ -411,9 +411,9 @@ export function reload(state: BattleState, unitId: string): boolean {
 
 export function useMedkit(state: BattleState, unitId: string): boolean {
   const unit = state.units.find((u) => u.id === unitId);
-  if (!unit || unit.medkits <= 0 || unit.tu < 12 || unit.hp >= unit.maxHp) return false;
+  // Аптечка не тратит очки действия: лечиться можно и после выстрела.
+  if (!unit || unit.medkits <= 0 || unit.hp >= unit.maxHp) return false;
   unit.medkits -= 1;
-  unit.tu -= 12;
   unit.hp = Math.min(unit.maxHp, unit.hp + 25);
   state.events.push({ type: 'heal', x: unit.x, y: unit.y });
   log(state, `${unit.name}: аптечка — восстановлено 25 HP.`);
@@ -444,7 +444,7 @@ export function throwGrenade(state: BattleState, unitId: string, x: number, y: n
     if (!other.alive) continue;
     const d = distance(other.x, other.y, x, y);
     if (d > radius) continue;
-    const dmg = Math.max(4, Math.round(46 * (1 - d / (radius + 1)) - other.armor));
+    const dmg = Math.max(4, Math.round(46 * (1 - d / (radius + 1)) * (1 - Math.min(70, other.armor) / 100)));
     other.hp -= dmg;
     total += dmg;
     if (other.hp <= 0) {

@@ -67,6 +67,8 @@ export class GlobeView {
   private ufoMarker: THREE.Group;
   private sun: THREE.DirectionalLight;
   private spin = 0.12;
+  /** Множитель автопрокрутки: задаётся скоростью игрового времени (1×/5×/30×). */
+  private spinScale = 0.35;
   private tilt = 0.25;
   private velocity = 0;
   private distance = 25.5;
@@ -232,6 +234,11 @@ export class GlobeView {
     group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
   }
 
+  /** Скорость автопрокрутки глобуса: 0 — стоит, 1 — обычная, 30 — быстро. */
+  setSpinSpeed(scale: number) {
+    this.spinScale = scale;
+  }
+
   setGeo(geo: GeoState) {
     this.orientToSurface(this.baseMarker, this.toVector(geo.base.lat, geo.base.lon));
     if (geo.ufo) {
@@ -337,12 +344,12 @@ export class GlobeView {
   private update = (dt: number, elapsed: number) => {
     this.idle += dt;
     if (!this.dragging) {
-      this.spin += (this.velocity + (this.idle > 2.5 ? 0.05 : 0)) * dt * 60;
+      this.spin += (this.velocity + (this.idle > 2.5 ? 0.05 * this.spinScale : 0)) * dt * 60;
       this.velocity *= 0.94;
     }
     this.globeGroup.rotation.y = this.spin;
     this.globeGroup.rotation.x = this.tilt;
-    this.clouds.rotation.y += dt * 0.02;
+    this.clouds.rotation.y += dt * 0.02 * Math.max(0.4, this.spinScale);
 
     this.distance += (this.desiredDistance - this.distance) * Math.min(1, dt * 5);
     this.engine.camera.position.set(0, 2.2, this.distance);

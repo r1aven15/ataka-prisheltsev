@@ -21,6 +21,8 @@ export interface Weapon {
   cost: number;
   tier: number;
   desc: string;
+  /** Оружие пришельцев: в арсенале базы не продаётся и не выдаётся бойцам. */
+  alien?: boolean;
 }
 
 export interface Armor {

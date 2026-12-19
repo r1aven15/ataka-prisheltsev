@@ -7,7 +7,7 @@
 ## Команды
 - `npm run dev` — dev-сервер на `http://localhost:12000` (0.0.0.0).
 - `npm run build` — `tsc --noEmit` + vite build в `dist/` (PWA, service worker).
-- `npm test` — типы + 64 юнит-теста (`tests/unit`).
+- `npm test` — типы + 92 юнит-теста (`tests/unit`).
 - `npm run test:e2e` — Playwright, конфиг `playwright.config.ts`, preview на 4173, скриншоты в `docs/screenshots`.
 - `npm run android:apk` — сборка debug + release APK в `dist/android/` (`app-debug.apk`, `app-release.apk`).
 
@@ -77,6 +77,26 @@ JDK 17 не подходит: `error: invalid source release: 21`.
   броня); помощники `box`, `capsule`, `cylinder`.
 - Тесты: `tests/unit/market.test.ts`, `tests/unit/countries.test.ts`; e2e — рынок, штаб, наблюдение.
   Полный бой в e2e идёт до 40 ходов: `test.setTimeout(240_000)`.
+
+## 1.4 — компактный HUD, броня в процентах, вращение глобуса
+
+- **HUD боя — две строки, а не три панели.** `BattleHud.tsx`: первая строка — имя, `MiniBar` (HP/TU/ЭН/МР)
+  и отряд одной лентой `overflow-x-auto`; вторая — оружие (клик открывает рюкзак) и
+  `grid grid-cols-3 sm:grid-cols-9` кнопок. Кнопка `hud-collapse` сворачивает до строки `hud-compact`.
+  На 360×800 HUD занимает ~27 % высоты, на 915×412 — ~23 %; e2e проверяет `< 30 %` и отсутствие
+  горизонтальной прокрутки.
+- **Броня — процент, а не единицы.** `battle.ts` считает `raw * (1 - armor/100)`; в `armor.json` 0/20/40,
+  у пришельцев 10/30. Плоское вычитание делало кевлар бесполезным против плазмы.
+- **У пришельцев своё оружие** (`alien_pistol` 20, `alien_rifle` 32, флаг `alien: true` в `Weapon`).
+  `availableWeapons()` отфильтровывает его из арсенала: иначе пришельцы «дарили» бойцам «Тяжёлое» 56.
+- **Аптечка и смена снаряжения не тратят TU.** `useMedkit` больше не списывает 12 TU.
+  `changeWeapon/changeArmor/addItemToSoldier/removeItemFromSoldier` в сторе вызывают
+  `syncBattleEquipment()` — правки рюкзака сразу применяются к юниту на карте (новое оружие заряжено).
+- **Глобус**: `GlobeView.setSpinSpeed(scale)`, `GeoHud` передаёт `speed / 6` (1× → 0.33, 30× → 5);
+  на паузе `0`. Часы в шапке глобуса больше не `hidden sm:block`.
+- Не вкладывайте `Btn` в `button`: кнопка «заряд» обёрнута в `<span onClick={stopPropagation}>`,
+  иначе клик по оружию открывал рюкзак при перезарядке.
+- Тест обновления не должен содержать номер версии: `toContainText(/версия \d+\.\d+/)`.
 
 ## 1.3.1 — мобильная вёрстка и проверка обновлений
 

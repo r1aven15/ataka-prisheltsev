@@ -31,6 +31,7 @@ export function loadoutInfo(soldier: Soldier): LoadoutInfo {
 /** Оружие, доступное на текущем уровне исследований. */
 export function availableWeapons(completed: string[]): Weapon[] {
   return registry.get().weapons.filter((weapon) => {
+    if (weapon.alien) return false;
     if (weapon.tier <= 1) return true;
     return completed.includes(weapon.id);
   });

@@ -22,6 +22,7 @@ import { findPath } from '../../src/logic/pathfinding';
 import { generateMap } from '../../src/logic/mapgen';
 import { createGeo } from '../../src/logic/geoscape';
 import { registry } from '../../src/logic/registry';
+import { availableWeapons } from '../../src/logic/loadout';
 import type { BattleState } from '../../src/logic/types';
 
 const makeBattle = (seed = 1): BattleState => {
@@ -271,5 +272,55 @@ describe('видимость и путь', () => {
     const battle = makeBattle(19);
     const unit = aliveSquad(battle)[0];
     expect(unitAt(battle, unit.x, unit.y)?.id).toBe(unit.id);
+  });
+});
+
+describe('баланс: броня и аптечка', () => {
+  it('броня гасит урон в процентах, а не вычитанием единиц', () => {
+    const battle = makeBattle(11);
+    const shooter = aliveSquad(battle)[0];
+    const target = aliveAliens(battle)[0];
+    shooter.x = target.x - 1;
+    shooter.y = target.y;
+    shooter.ammo = 30;
+    shooter.tu = 200;
+    target.armor = 50;
+    target.hp = 200;
+    const weapon = registry.weapon(shooter.weaponId);
+    const before = target.hp;
+    const result = shoot(battle, shooter.id, target.id, 'aimed');
+    if (result.hit) {
+      const maxPossible = Math.round(weapon.damage * 1.25 * 0.5);
+      expect(before - target.hp).toBeLessThanOrEqual(maxPossible);
+      expect(before - target.hp).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('кевлар держит два попадания плазменного пистолета', () => {
+    const battle = makeBattle(3);
+    const soldier = aliveSquad(battle)[0];
+    const grey = aliveAliens(battle).find((u) => u.alienId === 'grey')!;
+    const weapon = registry.weapon(grey.weaponId);
+    expect(weapon.damage).toBe(20);
+    const damage = Math.round(weapon.damage * 1.0 * (1 - soldier.armor / 100));
+    expect(damage * 2).toBeLessThan(soldier.maxHp);
+  });
+
+  it('аптечка не тратит очки действия', () => {
+    const battle = makeBattle(7);
+    const soldier = aliveSquad(battle)[0];
+    soldier.hp = Math.max(1, soldier.maxHp - 20);
+    soldier.medkits = 1;
+    soldier.tu = 40;
+    expect(useMedkit(battle, soldier.id)).toBe(true);
+    expect(soldier.tu).toBe(40);
+    expect(soldier.hp).toBeGreaterThan(soldier.maxHp - 20);
+  });
+
+  it('оружие пришельцев не попадает в арсенал базы', () => {
+    const geo = createGeo(1);
+    const ids = availableWeapons(geo.completedResearch).map((w) => w.id);
+    expect(ids).not.toContain('alien_pistol');
+    expect(ids).not.toContain('alien_rifle');
   });
 });

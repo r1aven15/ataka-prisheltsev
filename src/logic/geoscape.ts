@@ -75,7 +75,7 @@ export function randomSoldier(seed: number, index: number, completed: string[] =
     name: person.name,
     rank: 'рядовой',
     stats: {
-      hp: 28 + rng.int(10),
+      hp: 32 + rng.int(12),
       tu: 58 + rng.int(10),
       energy: 90 + rng.int(20),
       aim: 55 + rng.int(18),

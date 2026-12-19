@@ -109,6 +109,36 @@ const initialGeo = createGeo(1);
 let toastId = 0;
 
 /** Если выбранный боец погиб, выбираем следующего живого. */
+
+/** Снаряжение, изменённое в бою, применяем к юниту на карте: рюкзак работает и во время миссии. */
+function syncBattleEquipment(state: { battle: BattleState | null }, soldier: Soldier): BattleState | null {
+  const battle = state.battle;
+  if (!battle) return battle;
+  const unit = battle.units.find((u) => u.id === soldier.id);
+  if (!unit) return battle;
+  const weapon = registry.weapon(soldier.weaponId);
+  const armor = registry.armor(soldier.armorId);
+  const medkits = soldier.items.find((it) => it.itemId === 'medkit')?.count ?? 0;
+  const grenades = soldier.items.find((it) => it.itemId === 'grenade')?.count ?? 0;
+  const weaponChanged = unit.weaponId !== soldier.weaponId;
+  return {
+    ...battle,
+    units: battle.units.map((u) =>
+      u.id !== soldier.id
+        ? u
+        : {
+            ...u,
+            weaponId: soldier.weaponId,
+            ammo: weaponChanged ? weapon.ammo : Math.min(u.ammo, weapon.ammo),
+            ammoReserve: weaponChanged ? Math.max(0, u.ammoReserve) : u.ammoReserve,
+            armor: armor.armor,
+            medkits,
+            grenades
+          }
+    )
+  };
+}
+
 const ensureSelection = (battle: BattleState) => {
   const current = battle.units.find((u) => u.id === battle.selectedId);
   if (current?.alive) return;
@@ -258,7 +288,8 @@ export const useGame = create<GameStore>((set, get) => ({
       get().pushToast('Превышена грузоподъёмность: снимите предметы.', 'warn');
       return;
     }
-    set({ geo: updateSoldier(geo, next) });
+    const battle = syncBattleEquipment(get(), next);
+    set({ geo: updateSoldier(geo, next), battle });
   },
 
   changeArmor: (soldierId, armorId) => {
@@ -270,7 +301,8 @@ export const useGame = create<GameStore>((set, get) => ({
       get().pushToast('Броня слишком тяжёлая для этого бойца.', 'warn');
       return;
     }
-    set({ geo: updateSoldier(geo, next) });
+    const battle = syncBattleEquipment(get(), next);
+    set({ geo: updateSoldier(geo, next), battle });
   },
 
   addItemToSoldier: (soldierId, itemId) => {
@@ -282,7 +314,8 @@ export const useGame = create<GameStore>((set, get) => ({
       get().pushToast(result.reason ?? 'Не удалось добавить предмет', 'warn');
       return;
     }
-    set({ geo: updateSoldier(geo, result.soldier) });
+    const battle = syncBattleEquipment(get(), result.soldier);
+    set({ geo: updateSoldier(geo, result.soldier), battle });
   },
 
   removeItemFromSoldier: (soldierId, itemId) => {
@@ -291,7 +324,8 @@ export const useGame = create<GameStore>((set, get) => ({
     if (!soldier) return;
     const result = removeItem(soldier, itemId);
     if (!result.ok) return;
-    set({ geo: updateSoldier(geo, result.soldier) });
+    const battle = syncBattleEquipment(get(), result.soldier);
+    set({ geo: updateSoldier(geo, result.soldier), battle });
   },
 
   startMission: (countryId) => {
