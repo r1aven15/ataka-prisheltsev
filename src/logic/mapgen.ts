@@ -125,8 +125,8 @@ export function generateMap(options: MapOptions = {}): GameMap {
     const rad = (a * Math.PI) / 180;
     const x = Math.round(ufoX + Math.cos(rad) * 3.6);
     const y = Math.round(ufoY + Math.sin(rad) * 3.6);
-    // Проход в корпусе: юг (примерно 90°) оставляем открытым.
-    if (Math.abs(a - 96) < 20) continue;
+    // Корпус разорван: широкая пробоина с юго-запада, чтобы внутренности были видны и доступны.
+    if (a > 30 && a < 215) continue;
     place(map, x, y, 'ufo-wall');
   }
 
@@ -192,11 +192,11 @@ export function generateMap(options: MapOptions = {}): GameMap {
 
   // Пришельцы: внутри корпуса и рядом с ним.
   const alienCandidates = [
-    { x: ufoX, y: ufoY },
-    { x: ufoX - 2, y: ufoY + 1 },
-    { x: ufoX + 2, y: ufoY - 1 },
-    { x: ufoX - 1, y: ufoY + 3 },
-    { x: ufoX + 3, y: ufoY + 2 }
+    { x: ufoX - 5, y: ufoY + 2 },
+    { x: ufoX + 5, y: ufoY - 1 },
+    { x: ufoX - 1, y: ufoY + 6 },
+    { x: ufoX + 4, y: ufoY + 4 },
+    { x: ufoX - 6, y: ufoY - 2 }
   ];
   for (const point of alienCandidates) {
     const tile = tileAt(map, point.x, point.y);

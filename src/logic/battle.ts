@@ -2,7 +2,7 @@
 import { coverAt, distance, idx, isWalkable, tileAt } from './grid';
 import { canSee, computeVisibility, hasLineOfSight } from './los';
 import { generateMap } from './mapgen';
-import { findPath, pathTo, reachable, type PathPoint, type ReachMap } from './pathfinding';
+import { pathTo, reachable, type PathPoint, type ReachMap } from './pathfinding';
 import { makeRng } from './rng';
 import { registry } from './registry';
 import type {
@@ -474,7 +474,21 @@ function alienAct(state: BattleState, alien: BattleUnit) {
 
   const goal = alien.lastKnown ?? nearestKnownTarget(state, alien);
   if (goal) {
-    const path = findPath(state.map, alien, goal, alien.tu);
+    const reach = reachable(state.map, alien, alien.tu);
+    let path = pathTo(state.map, reach, goal);
+    if (path.length < 2) {
+      // Цель дальше, чем хватает TU: идём к ближайшей к ней достижимой клетке.
+      let bestDistance = distance(alien.x, alien.y, goal.x, goal.y);
+      for (const index of reach.keys()) {
+        const x = index % state.map.w;
+        const y = Math.floor(index / state.map.w);
+        const d = distance(x, y, goal.x, goal.y);
+        if (d < bestDistance - 0.5) {
+          bestDistance = d;
+          path = pathTo(state.map, reach, { x, y });
+        }
+      }
+    }
     if (path.length > 1) {
       const last = path[path.length - 1];
       alien.x = last.x;
@@ -486,11 +500,18 @@ function alienAct(state: BattleState, alien: BattleUnit) {
     }
   }
 
-  // Патруль: короткий случайный шаг по проходимым клеткам.
+  // Патруль: один шаг в соседнюю проходимую клетку (без прохода сквозь стены).
   const rng = makeRng(state.seed + state.turn * 53 + alien.x * 7 + alien.y * 3);
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const nx = alien.x + rng.int(5) - 2;
-    const ny = alien.y + rng.int(5) - 2;
+  const steps = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1]
+  ];
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const [dx, dy] = steps[rng.int(4)];
+    const nx = alien.x + dx;
+    const ny = alien.y + dy;
     if (!isWalkable(state.map, nx, ny) || unitAt(state, nx, ny)) continue;
     alien.x = nx;
     alien.y = ny;

@@ -231,11 +231,25 @@ export class BattleView {
       crate: { geometry: crateGeometry(), color: PALETTE.wood },
       barrel: { geometry: barrelGeometry(), color: 0x7a3b2a, metalness: 0.4 },
       wall: { geometry: wallGeometry(), color: 0x5a6a74, metalness: 0.55 },
+      'ufo-wall': { geometry: wallGeometry(), color: 0x8fa3ad, metalness: 0.7 },
       debris: { geometry: debrisGeometry(), color: 0x555c60 }
     };
 
     const placements: Record<string, { tile: number; matrix: THREE.Matrix4 }[]> = {};
     for (const key of Object.keys(groups)) placements[key] = [];
+
+    // Центр корпуса НЛО: кольцо обшивки выставляется по касательной.
+    let metalSum = 0;
+    let metalX = 0;
+    let metalZ = 0;
+    map.tiles.forEach((tile, i) => {
+      if (tile.ground !== 'metal') return;
+      metalSum += 1;
+      metalX += (i % map.w) - map.w / 2 + 0.5;
+      metalZ += Math.floor(i / map.w) - map.h / 2 + 0.5;
+    });
+    const hullX = metalSum ? metalX / metalSum : 0;
+    const hullZ = metalSum ? metalZ / metalSum : 0;
 
     map.tiles.forEach((tile, i) => {
       if (!tile.object) return;
@@ -256,13 +270,21 @@ export class BattleView {
           new THREE.Vector3(1.05, 1.15, 1.05)
         );
         placements.crown.push({ tile: i, matrix: crownMatrix });
-      } else if (tile.object === 'wall' || tile.object === 'ufo-wall') {
+      } else if (tile.object === 'wall') {
         matrix.compose(
           new THREE.Vector3(wx, top + 0.55, wz),
           new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
           new THREE.Vector3(1, 1, 1)
         );
         placements.wall.push({ tile: i, matrix });
+      } else if (tile.object === 'ufo-wall') {
+        const tangent = Math.atan2(wz - hullZ, wx - hullX) + Math.PI / 2;
+        matrix.compose(
+          new THREE.Vector3(wx, top + 0.62, wz),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, tangent, 0)),
+          new THREE.Vector3(2.6, 1.25, 0.45)
+        );
+        placements['ufo-wall'].push({ tile: i, matrix });
       } else if (tile.object === 'crate' || tile.object === 'barrel' || tile.object === 'rock' || tile.object === 'debris') {
         const key = tile.object;
         const scale = key === 'rock' ? 0.9 + ((i * 17) % 30) / 100 : 1;
@@ -309,8 +331,10 @@ export class BattleView {
     cx /= count;
     cz /= count;
     const wreck = buildUfoWreck();
-    wreck.position.set(cx + 3.4, 0.28, cz - 3.6);
+    wreck.position.set(cx, 0.02, cz);
     wreck.rotation.y = 0.6;
+    wreck.rotation.z = 0.04;
+    wreck.scale.setScalar(1.7);
     this.engine.scene.add(wreck);
   }
 
