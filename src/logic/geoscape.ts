@@ -102,6 +102,7 @@ export function randomSoldier(seed: number, index: number, completed: string[] =
     armorId: 'armor_kevlar',
     items: [
       { itemId: 'grenade', count: 2 },
+      { itemId: 'grenade_inc', count: 1 },
       { itemId: 'medkit', count: 1 },
       { itemId: 'magazine', count: 1 }
     ],
@@ -136,7 +137,7 @@ export function createGeo(seed = 1, difficulty: 'норма' | 'сложно' = 
     completedResearch: [],
     research: null,
     production: null,
-    storage: { rifle: 6, grenade: 8, medkit: 4, magazine: 10, alien_alloy: 2, elerium: 1, weapon_fragment: 2 },
+    storage: { rifle: 6, grenade: 8, grenade_inc: 4, medkit: 4, magazine: 10, alien_alloy: 2, elerium: 1, weapon_fragment: 2 },
     ufo: null,
     interceptor: { ready: true, fuel: 100, hp: 100 },
     aircraft: [{ id: 'a-1', modelId: 'interceptor', name: 'Клинок-1', ready: true, fuel: 100, hp: 100 }],

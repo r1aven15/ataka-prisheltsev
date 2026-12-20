@@ -4,7 +4,8 @@ import { GlobeView } from '../game/globeView';
 import { formatDate, radarRange } from '../logic/geoscape';
 import { useGame } from '../store/gameStore';
 import { Btn, MusicToggle, Panel, Stat, Tag, Toasts } from './common';
-import { DossierPanel, HelpPanel, JournalPanel, LoadoutPanel, ModsPanel, ResearchPanel, ShipPanel, SoldiersPanel } from './panels';
+import { DossierPanel, HelpPanel, JournalPanel, ModsPanel, ResearchPanel, ShipPanel, SoldiersPanel } from './panels';
+import { LoadoutPanel } from './LoadoutPanel';
 import { HangarPanel, StoragePanel, UpdatePanel, WorkshopPanel } from './basePanels';
 import { CommandPanel, MarketPanel } from './tradePanels';
 

@@ -101,7 +101,7 @@ interface GameStore {
   nextSoldier: () => void;
   moveTo: (x: number, y: number) => void;
   shootAt: (targetId: string, mode: 'snap' | 'aimed') => void;
-  throwGrenadeAt: (x: number, y: number) => void;
+  throwGrenadeAt: (x: number, y: number, kind?: 'frag' | 'incendiary') => void;
   fireRocketAt: (x: number, y: number) => void;
   /** Реанимация раненого аптечкой: цель — соседняя клетка. */
   reviveAt: (targetId: string) => void;
@@ -134,6 +134,7 @@ function syncBattleEquipment(state: { battle: BattleState | null }, soldier: Sol
   const armor = registry.armor(soldier.armorId);
   const medkits = soldier.items.find((it) => it.itemId === 'medkit')?.count ?? 0;
   const grenades = soldier.items.find((it) => it.itemId === 'grenade')?.count ?? 0;
+  const incendiaries = soldier.items.find((it) => it.itemId === 'grenade_inc')?.count ?? 0;
   const weaponChanged = unit.weaponId !== soldier.weaponId;
   const mags = soldier.items.find((it) => it.itemId === 'magazine')?.count ?? 0;
   return {
@@ -149,7 +150,8 @@ function syncBattleEquipment(state: { battle: BattleState | null }, soldier: Sol
             ammoReserve: weaponChanged ? mags * weapon.ammo : u.ammoReserve,
             armor: armor.armor,
             medkits,
-            grenades
+            grenades,
+            incendiaries
           }
     )
   };
@@ -318,6 +320,9 @@ export const useGame = create<GameStore>((set, get) => ({
     }
     const battle = syncBattleEquipment(get(), next);
     set({ geo: updateSoldier(geo, next), battle });
+    if (soldier.weaponId !== weaponId) {
+      get().pushToast(`${soldier.name}: ${registry.weapon(weaponId).name} в руках.`, 'good');
+    }
   },
 
   changeArmor: (soldierId, armorId) => {
@@ -331,6 +336,9 @@ export const useGame = create<GameStore>((set, get) => ({
     }
     const battle = syncBattleEquipment(get(), next);
     set({ geo: updateSoldier(geo, next), battle });
+    if (soldier.armorId !== armorId) {
+      get().pushToast(`${soldier.name}: ${registry.armor(armorId).name}.`, 'good');
+    }
   },
 
   addItemToSoldier: (soldierId, itemId) => {
@@ -441,18 +449,26 @@ export const useGame = create<GameStore>((set, get) => ({
     if (battle.outcome !== 'ongoing') get().finishBattle();
   },
 
-  throwGrenadeAt: (x, y) => {
+  throwGrenadeAt: (x, y, kind = 'frag') => {
     const { battle } = get();
     if (!battle || !battle.selectedId || battle.phase !== 'player') return;
-    const result = throwGrenade(battle, battle.selectedId, x, y);
+    const result = throwGrenade(battle, battle.selectedId, x, y, kind);
     battle.contact = hasContact(battle);
     if (!result.ok) {
-      get().pushToast('Граната недоступна: нет заряда, мало TU или слишком далеко.', 'warn');
+      get().pushToast(
+        kind === 'incendiary'
+          ? 'Зажигательная недоступна: нет заряда, мало TU или слишком далеко.'
+          : 'Граната недоступна: нет заряда, мало TU или слишком далеко.',
+        'warn'
+      );
       return;
     }
     ensureSelection(battle);
     set({ battle: { ...battle } });
-    get().pushToast(`Взрыв: суммарный урон ${result.damage}.`, 'good');
+    get().pushToast(
+      kind === 'incendiary' ? `Поджог: ${result.damage} урона, огонь на 4 хода.` : `Взрыв: суммарный урон ${result.damage}.`,
+      'good'
+    );
     if (battle.outcome !== 'ongoing') get().finishBattle();
   },
 

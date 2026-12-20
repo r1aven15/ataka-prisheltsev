@@ -1,2 +1,2 @@
-177c408c1f9161587a0fb28941806505535998a92dae7b03afc8c8ffa7bcbd86  app-release.apk
-e121a9e8269afcf9fa376d19ab6dce8b3cba74bea7d5a9132bccc9c9af2a1023  app-debug.apk
+62f4ec0babe1bb290ee15bcae75e3f2f901e36483f4c0fd0b757a12bd3d2c7af  app-release.apk
+5cbda3d34499f4dd60046ed45e4bc15026583c7c8ae3ced916fcdf4ef39e06fe  app-debug.apk
