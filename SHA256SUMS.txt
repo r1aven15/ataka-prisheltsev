@@ -1,2 +1,2 @@
-2c7af0ae5d8e9e5fd05d7a64d157df4e6b8ee6007c5cc3eafa9f3dc703a5e8c1  dist/android/app-release.apk
-be4b1e537be176618e5812f72fb6fc1e9432e495e64d13b8158fe3aa03cc3dcb  dist/android/app-debug.apk
+77d57c81dfe5ecf9e8dac8ddc2fe8a3a81de39063a50f9784a87da6ba9aaaba9  dist/android/app-release.apk
+8415977ed0aabd006500eb7b70667bed63c11f76c813bc9a9b7a57987c7141f6  dist/android/app-debug.apk

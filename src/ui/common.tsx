@@ -141,7 +141,7 @@ export function Toasts() {
   }, [toasts, clear]);
   if (!toasts.length) return null;
   return (
-    <div className="pointer-events-none fixed left-1/2 top-[84px] z-40 flex w-[92vw] max-w-[420px] -translate-x-1/2 flex-col items-center gap-1 sm:top-11">
+    <div className="pointer-events-none fixed left-1/2 top-[108px] z-40 flex w-[92vw] max-w-[420px] -translate-x-1/2 flex-col items-center gap-1 sm:top-11">
       {toasts.map((toast) => (
         <button
           key={toast.id}

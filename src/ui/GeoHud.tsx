@@ -138,7 +138,7 @@ export function GeoHud() {
 
         {/* На телефоне колонки базы закрывали глобус: оставляем компактную строку статуса. */}
         <div
-          className="flex items-center gap-1 overflow-x-auto border-b border-ufo-line/40 bg-ufo-deep/60 px-2 py-1 sm:hidden"
+          className="flex flex-wrap items-center gap-1 border-b border-ufo-line/40 bg-ufo-deep/60 px-2 py-1 sm:hidden"
           data-testid="geo-status-mobile"
         >
           <Tag tone="accent" className="shrink-0">
@@ -170,7 +170,7 @@ export function GeoHud() {
           ) : (
             <Tag className="shrink-0">эфир тих</Tag>
           )}
-          <span className="ml-auto shrink-0 font-mono text-[9px] text-ufo-dim" data-testid="geo-saved-mobile">
+          <span className="ml-auto shrink-0 font-mono text-[9px] leading-4 text-ufo-dim" data-testid="geo-saved-mobile">
             {savedAt ? `сохр. ${new Date(savedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
           </span>
         </div>
