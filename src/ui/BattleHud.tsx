@@ -8,9 +8,10 @@ import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
 import { Bar, Btn, MusicToggle, Panel, SfxToggle, Tag, Toasts } from './common';
-import { DossierPanel, HelpPanel, LoadoutPanel } from './panels';
+import { DossierPanel, HelpPanel } from './panels';
+import { LoadoutPanel } from './LoadoutPanel';
 
-type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade' | 'rocket';
+type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade' | 'grenade-inc' | 'rocket';
 type PanelKind = 'dossier' | 'journal' | 'help' | 'squad' | null;
 
 /** Мини-карта 100×100: туман, отряд, замеченные пришельцы, артефакты. Тап — перенос камеры. */
@@ -171,10 +172,31 @@ export function BattleHud() {
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [hoverCost, setHoverCost] = useState<number | null>(null);
   const [banner, setBanner] = useState<{ text: string; hint: string; tone: 'player' | 'alien' } | null>(null);
+  /** Подтверждение необратимых действий: случайный тап по «конец хода» больше не сжигает ход. */
+  const [confirm, setConfirm] = useState<null | 'end' | 'retreat'>(null);
 
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  useEffect(() => {
+    if (!confirm) return;
+    const timer = window.setTimeout(() => setConfirm(null), 5000);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setConfirm(null);
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        setConfirm(null);
+        if (confirm === 'end') void useGame.getState().endTurn();
+        else useGame.getState().retreat();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [confirm]);
 
   const downedSeen = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -235,8 +257,8 @@ export function BattleHud() {
           const occupant = current.units.find((u) => u.alive && u.faction === 'alien' && u.x === x && u.y === y);
           const visible = current.visible[y * current.map.w + x];
           const currentMode = modeRef.current;
-          if (currentMode === 'grenade') {
-            state.throwGrenadeAt(x, y);
+          if (currentMode === 'grenade' || currentMode === 'grenade-inc') {
+            state.throwGrenadeAt(x, y, currentMode === 'grenade-inc' ? 'incendiary' : 'frag');
             setMode('move');
             return;
           }
@@ -404,7 +426,7 @@ export function BattleHud() {
                 журнал
               </Btn>
             </div>
-            <Btn className="!min-h-[28px] !px-2 !text-[10px]" variant="danger" onClick={retreat} testId="battle-retreat">
+            <Btn className="!min-h-[28px] !px-2 !text-[10px]" variant="danger" onClick={() => setConfirm('retreat')} testId="battle-retreat">
               отход
             </Btn>
           </div>
@@ -474,7 +496,7 @@ export function BattleHud() {
                     className="!min-h-[26px] !px-2 !text-[9px]"
                     variant="warm"
                     disabled={battle.phase !== 'player'}
-                    onClick={() => void endTurn()}
+                    onClick={() => setConfirm('end')}
                     testId="hud-end-turn"
                   >
                     конец хода
@@ -610,7 +632,7 @@ export function BattleHud() {
                   </span>
                 </div>
 
-                <div className="grid min-w-0 flex-1 grid-cols-4 gap-1 sm:grid-cols-11">
+                <div className="grid min-w-0 flex-1 grid-cols-4 gap-1 sm:grid-cols-12">
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'move'} disabled={battle.phase !== 'player'} onClick={() => activate('move')} testId="hud-move">
                     идти
                   </Btn>
@@ -623,8 +645,25 @@ export function BattleHud() {
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'shoot-snap'} disabled={battle.phase !== 'player'} onClick={() => activate('shoot-snap')} testId="hud-shoot">
                     выстрел
                   </Btn>
-                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'grenade'} disabled={battle.phase !== 'player' || !selected || selected.grenades <= 0} onClick={() => activate('grenade')} testId="hud-grenade">
-                    граната
+                  <Btn
+                    className="!min-h-[30px] !px-0.5 !text-[9px]"
+                    active={mode === 'grenade'}
+                    disabled={battle.phase !== 'player' || !selected || selected.grenades <= 0}
+                    onClick={() => activate('grenade')}
+                    testId="hud-grenade"
+                    title="Осколочная граната: урон по площади, ломает ящики и бочки"
+                  >
+                    оскол.{selected ? selected.grenades : 0}
+                  </Btn>
+                  <Btn
+                    className="!min-h-[30px] !px-0.5 !text-[9px]"
+                    active={mode === 'grenade-inc'}
+                    disabled={battle.phase !== 'player' || !selected || (selected.incendiaries ?? 0) <= 0}
+                    onClick={() => activate('grenade-inc')}
+                    testId="hud-grenade-inc"
+                    title="Зажигательная граната: поджигает траву и землю на 4 хода"
+                  >
+                    зажиг.{selected?.incendiaries ?? 0}
                   </Btn>
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" disabled={battle.phase !== 'player' || !selected || selected.medkits <= 0} onClick={useMedkit} testId="hud-medkit">
                     аптечка
@@ -662,7 +701,13 @@ export function BattleHud() {
                   >
                     {selected?.overwatch ? 'наблюд. ●' : 'наблюд.'}
                   </Btn>
-                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px] whitespace-nowrap" variant="warm" disabled={battle.phase !== 'player'} onClick={() => void endTurn()} testId="hud-end-turn">
+                  <Btn
+                    className="!min-h-[30px] !px-0.5 !text-[9px] whitespace-nowrap"
+                    variant="warm"
+                    disabled={battle.phase !== 'player'}
+                    onClick={() => setConfirm('end')}
+                    testId="hud-end-turn"
+                  >
                     конец хода
                   </Btn>
                 </div>
@@ -671,6 +716,36 @@ export function BattleHud() {
           )}
         </footer>
       </div>
+
+      {confirm && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+120px)] z-40 flex justify-center px-2" data-testid="hud-confirm">
+          <div className="pointer-events-auto flex max-w-[420px] flex-wrap items-center justify-center gap-2 border border-ufo-warm/70 bg-ufo-deep/95 px-3 py-2 shadow-lg backdrop-blur-sm">
+            <span className="text-[11px] leading-snug text-ufo-text">
+              {confirm === 'end'
+                ? 'Завершить ход? Непотраченные TU сгорят, пришельцы ответят.'
+                : 'Отойти с поля боя? Раненые останутся на месте.'}
+            </span>
+            <span className="flex gap-1">
+              <Btn
+                className="!min-h-[30px] !px-2 !text-[10px]"
+                variant={confirm === 'end' ? 'warm' : 'danger'}
+                onClick={() => {
+                  const action = confirm;
+                  setConfirm(null);
+                  if (action === 'end') void endTurn();
+                  else retreat();
+                }}
+                testId={confirm === 'end' ? 'hud-end-turn-confirm' : 'hud-retreat-confirm'}
+              >
+                {confirm === 'end' ? 'да, завершить' : 'да, отойти'}
+              </Btn>
+              <Btn className="!min-h-[30px] !px-2 !text-[10px]" onClick={() => setConfirm(null)} testId="hud-confirm-cancel">
+                отмена
+              </Btn>
+            </span>
+          </div>
+        </div>
+      )}
 
       {panel && (
         <div className="absolute inset-0 z-30 flex items-start justify-center bg-black/55 p-2 pt-8 md:p-6 md:pt-10">

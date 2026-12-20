@@ -69,6 +69,8 @@ export interface BattleUnit {
   ammo: number;
   ammoReserve: number;
   grenades: number;
+  /** Зажигательные гранаты: огонь по площади вместо осколков. */
+  incendiaries?: number;
   medkits: number;
   /** Ракеты к ракетнице: у тяжёлого оружия их две сверх рюкзака. */
   rockets?: number;

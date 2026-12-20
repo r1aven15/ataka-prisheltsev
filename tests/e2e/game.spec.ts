@@ -155,7 +155,13 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
 
     // Конец хода: до контакта идёт свободный поиск, ход за игроком сохраняется.
     await expect(page.getByTestId('battle-contact')).toBeVisible();
+    // Конец хода требует подтверждения: первый тап только спрашивает.
     await page.getByTestId('hud-end-turn').click();
+    await expect(page.getByTestId('hud-confirm')).toBeVisible();
+    await page.getByTestId('hud-confirm-cancel').click();
+    await expect(page.getByTestId('hud-confirm')).toHaveCount(0);
+    await page.getByTestId('hud-end-turn').click();
+    await page.getByTestId('hud-end-turn-confirm').click();
     await expect
       .poll(async () => (await readState(page)).battle!.turn, { timeout: 12_000 })
       .toBeGreaterThanOrEqual(2);
@@ -170,6 +176,7 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
 
     // Отход → экран результата → возврат на базу.
     await page.getByTestId('battle-retreat').click();
+    await page.getByTestId('hud-retreat-confirm').click();
     await expect(page.getByTestId('result-screen')).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/06-result.png` });
     await page.getByTestId('result-to-geo').click();
@@ -294,10 +301,15 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
       const unit = state.battle.units.find((u: any) => u.id === state.battle.selectedId);
       return { tu: unit.tu, weaponId: unit.weaponId };
     });
+    await expect(page.getByTestId('hud-grenade-inc')).toBeVisible();
     await page.getByTestId('hud-weapon').click();
     await expect(page.getByTestId('panel-loadout')).toBeVisible();
+    // Рюкзак — человечек и картинки: зажигательная граната видна отдельной карточкой.
+    await expect(page.getByTestId('loadout-item-grenade_inc')).toBeVisible();
+    await expect(page.getByTestId('loadout-weight')).toBeVisible();
     const target = before.weaponId === 'pistol' ? 'rifle' : 'pistol';
-    await page.getByTestId('loadout-weapon-select').selectOption(target);
+    // Оружие выбирается кликом по картинке, а не выпадающим списком.
+    await page.getByTestId(`loadout-weapon-${target}`).click();
     await page.getByTestId('panel-loadout').getByLabel('Закрыть').click();
     const after = await page.evaluate(() => {
       const state = (window as unknown as { __GAME__: any }).__GAME__.getState();

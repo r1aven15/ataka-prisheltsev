@@ -206,3 +206,22 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
 - **Проверка обновлений**: тег релиза — `latest`, версия в названии («АТАКА ПРИШЕЛЬЦЕВ 1.3.0»),
   `checkForUpdate` берёт номер из названия, если тег не числовой (`tests/unit/updater.test.ts`).
 - Скриншоты для приёмки: `21-geo-mobile.png`, `24-battle-mobile.png` (360×800), `23-geo-mobile-412.png`.
+
+## 2.3.0 — рюкзак-«манекен», зажигательная граната, подтверждение хода
+
+- **Рюкзак живёт в `src/ui/LoadoutPanel.tsx`**, иконки — в `src/ui/weaponIcons.tsx`
+  (`WeaponIcon`, `ItemIcon`, `SoldierSilhouette`). `panels.tsx` больше не экспортирует `LoadoutPanel`.
+  Оружие выбирается карточкой-кнопкой `loadout-weapon-<id>` (клик по картинке), не `select`.
+  Старый e2e `loadout-weapon-select` заменён на клик по карточке.
+- **Зажигательная граната** — предмет `grenade_inc` в `items.json`, счётчик `incendiaries` у `BattleUnit`.
+  `throwGrenade(battle, unitId, x, y, kind)` принимает `'frag' | 'incendiary'`; зажигательная ставит
+  огонь радиуса 2 на 4 хода и жжёт стоящих на нём. `GrenadeResult.kind` возвращает тип.
+  Счётчик синхронизируется в `syncBattleEquipment()` — без этого HUD показывал 0.
+- **Подтверждение необратимых действий** — локальный `confirm` в `BattleHud` (`'end' | 'retreat'`),
+  полоска `hud-confirm` с кнопками `hud-end-turn-confirm` / `hud-retreat-confirm` / `hud-confirm-cancel`.
+  Автоотмена через 5 с, `Esc` — отмена, `Enter` — подтверждение. e2e обязан сначала нажать
+  `hud-end-turn`, затем `hud-end-turn-confirm`: одного клика больше не хватает.
+- **HUD на 12 кнопок**: `grid-cols-4 sm:grid-cols-12`; при добавлении действия правьте обе сетки,
+  иначе на телефоне поедет третья строка.
+- `availableItems()` возвращает и трофеи (`corpse_*`, сплавы) — рюкзак фильтрует их регуляркой
+  `salvage`, иначе в «Снаряжении» появлялся «Труп «Мутона»».

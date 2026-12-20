@@ -93,7 +93,7 @@ export function removeItem(soldier: Soldier, itemId: string): ItemChange {
 export const itemCount = (soldier: Soldier, itemId: string): number =>
   soldier.items.find((entry) => entry.itemId === itemId)?.count ?? 0;
 
-/** Быстрое снаряжение по умолчанию: винтовка, кевлар, две гранаты, аптечка. */
+/** Быстрое снаряжение по умолчанию: лучшее оружие, броня, две осколочные, зажигательная, аптечка. */
 export function autoEquip(soldier: Soldier, completed: string[]): Soldier {
   const weapons = availableWeapons(completed);
   const bestWeapon = [...weapons].sort((a, b) => b.tier - a.tier)[0] ?? weapons[0];
@@ -102,6 +102,7 @@ export function autoEquip(soldier: Soldier, completed: string[]): Soldier {
   let next: Soldier = { ...soldier, weaponId: bestWeapon.id, armorId: bestArmor.id, items: [] };
   next = addItem(next, 'grenade', 3).soldier;
   next = addItem(next, 'grenade', 3).soldier;
+  next = addItem(next, 'grenade_inc', 3).soldier;
   next = addItem(next, 'medkit', 3).soldier;
   next = addItem(next, 'magazine', 3).soldier;
   return next;

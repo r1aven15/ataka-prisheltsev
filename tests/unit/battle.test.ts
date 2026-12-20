@@ -190,6 +190,40 @@ describe('гранаты и аптечки', () => {
     expect(alien.hp).toBeLessThan(hp);
   });
 
+  it('зажигательная граната жжёт площадь и тратит свой запас', () => {
+    const battle = makeBattle(15);
+    const unit = aliveSquad(battle)[0];
+    const alien = aliveAliens(battle)[0];
+    unit.x = alien.x - 1;
+    unit.y = alien.y;
+    unit.tu = unit.maxTu;
+    unit.incendiaries = 1;
+    unit.grenades = 2;
+    const hp = alien.hp;
+    const result = throwGrenade(battle, unit.id, alien.x, alien.y, 'incendiary');
+    expect(result.ok).toBe(true);
+    expect(result.kind).toBe('incendiary');
+    expect(unit.incendiaries).toBe(0);
+    expect(unit.grenades).toBe(2);
+    expect(alien.hp).toBeLessThan(hp);
+    // Огонь ставится широко и держится дольше осколочного.
+    expect(battle.fires.length).toBeGreaterThan(0);
+    expect(Math.max(...battle.fires.map((fire) => fire.turns))).toBe(4);
+  });
+
+  it('без зажигательных гранат бросок не проходит', () => {
+    const battle = makeBattle(16);
+    const unit = aliveSquad(battle)[0];
+    const alien = aliveAliens(battle)[0];
+    unit.x = alien.x - 1;
+    unit.y = alien.y;
+    unit.tu = unit.maxTu;
+    unit.incendiaries = 0;
+    const result = throwGrenade(battle, unit.id, alien.x, alien.y, 'incendiary');
+    expect(result.ok).toBe(false);
+    expect(unit.tu).toBe(unit.maxTu);
+  });
+
   it('аптечка лечит и тратит заряд', () => {
     const battle = makeBattle(14);
     const unit = aliveSquad(battle)[0];

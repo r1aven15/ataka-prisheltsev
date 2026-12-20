@@ -52,6 +52,7 @@ export function createBattle(options: BattleOptions): BattleState {
     const armor = registry.armor(soldier.armorId);
     const mags = soldier.items.find((it) => it.itemId === 'magazine')?.count ?? 0;
     const grenades = soldier.items.find((it) => it.itemId === 'grenade')?.count ?? 0;
+    const incendiaries = soldier.items.find((it) => it.itemId === 'grenade_inc')?.count ?? 0;
     const medkits = soldier.items.find((it) => it.itemId === 'medkit')?.count ?? 0;
     // Тяжёлому оружию ракетница положена по штату, остальным — только из рюкзака.
     const rockets = (weapon.id === 'heavy' ? 2 : 0) + (soldier.items.find((it) => it.itemId === 'rocket')?.count ?? 0);
@@ -75,6 +76,7 @@ export function createBattle(options: BattleOptions): BattleState {
       ammo: weapon.ammo,
       ammoReserve: mags * weapon.ammo,
       grenades,
+      incendiaries,
       medkits,
       rockets,
       stance: 'stand',
@@ -465,61 +467,77 @@ export interface GrenadeResult {
   ok: boolean;
   damage: number;
   radius: number;
+  kind: GrenadeKind;
 }
 
-/** Бросок гранаты по клетке: урон по площади, разрушение объектов, огонь. */
-export function throwGrenade(state: BattleState, unitId: string, x: number, y: number): GrenadeResult {
-  const unit = state.units.find((u) => u.id === unitId);
-  if (!unit || unit.grenades <= 0 || unit.tu < 50) return { ok: false, damage: 0, radius: 0 };
-  const dist = distance(unit.x, unit.y, x, y);
-  if (dist > 8) return { ok: false, damage: 0, radius: 0 };
+export type GrenadeKind = 'frag' | 'incendiary';
 
-  unit.grenades -= 1;
+/** Бросок гранаты по клетке: осколочная рвёт всё вокруг, зажигательная оставляет огонь. */
+export function throwGrenade(state: BattleState, unitId: string, x: number, y: number, kind: GrenadeKind = 'frag'): GrenadeResult {
+  const unit = state.units.find((u) => u.id === unitId);
+  if (!unit || unit.tu < 50) return { ok: false, damage: 0, radius: 0, kind };
+  const stock = kind === 'frag' ? unit.grenades : (unit.incendiaries ?? 0);
+  if (stock <= 0) return { ok: false, damage: 0, radius: 0, kind };
+  const dist = distance(unit.x, unit.y, x, y);
+  if (dist > 8) return { ok: false, damage: 0, radius: 0, kind };
+
+  if (kind === 'frag') unit.grenades -= 1;
+  else unit.incendiaries = stock - 1;
   unit.tu -= 50;
   const radius = 2;
   let total = 0;
 
   state.events.push({ type: 'explosion', x, y, radius });
 
+  const baseDamage = kind === 'frag' ? 46 : 24;
   for (const other of state.units) {
     if (!other.alive) continue;
     const d = distance(other.x, other.y, x, y);
     if (d > radius) continue;
-    const dmg = Math.max(4, Math.round(46 * (1 - d / (radius + 1)) * (1 - Math.min(70, other.armor) / 100)));
+    const dmg = Math.max(4, Math.round(baseDamage * (1 - d / (radius + 1)) * (1 - Math.min(70, other.armor) / 100)));
     other.hp -= dmg;
     total += dmg;
-    if (other.hp <= 0) applyLethal(state, other, 'под взрывом');
+    if (other.hp <= 0) applyLethal(state, other, kind === 'frag' ? 'под взрывом' : 'в огне');
   }
 
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      const tile = tileAt(state.map, x + dx, y + dy);
-      if (!tile || !tile.object) continue;
-      if (tile.objHp > 0) {
-        tile.objHp -= 30;
-        if (tile.objHp <= 0) {
-          tile.object = null;
-          tile.objHp = 0;
-          tile.cover = 0;
+  if (kind === 'frag') {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const tile = tileAt(state.map, x + dx, y + dy);
+        if (!tile || !tile.object) continue;
+        if (tile.objHp > 0) {
+          tile.objHp -= 30;
+          if (tile.objHp <= 0) {
+            tile.object = null;
+            tile.objHp = 0;
+            tile.cover = 0;
+          }
         }
       }
     }
   }
 
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
+  const fireRadius = kind === 'frag' ? 1 : radius;
+  const fireTurns = kind === 'frag' ? 2 : 4;
+  for (let dy = -fireRadius; dy <= fireRadius; dy++) {
+    for (let dx = -fireRadius; dx <= fireRadius; dx++) {
       const tile = tileAt(state.map, x + dx, y + dy);
       if (!tile) continue;
       if (tile.ground === 'grass' || tile.ground === 'dirt') {
-        state.fires.push({ x: x + dx, y: y + dy, turns: 2 });
+        state.fires.push({ x: x + dx, y: y + dy, turns: fireTurns });
       }
     }
   }
 
-  log(state, `${unit.name}: граната по (${x}, ${y}) — суммарный урон ${total}.`);
+  log(
+    state,
+    kind === 'frag'
+      ? `${unit.name}: граната по (${x}, ${y}) — суммарный урон ${total}.`
+      : `${unit.name}: зажигательная по (${x}, ${y}) — ${total} урона, огонь на ${fireTurns} хода.`
+  );
   computeVisibility(state);
   checkOutcome(state);
-  return { ok: true, damage: total, radius };
+  return { ok: true, damage: total, radius, kind };
 }
 
 export const downedSquad = (state: BattleState): BattleUnit[] =>
