@@ -40,6 +40,42 @@ const readState = (page: Page) =>
     } as GameState;
   });
 
+/**
+ * Точки экрана, тап по которым действительно двигает выбранного бойца.
+ *
+ * Перебирать клетки «на глаз» нельзя: камера приближена, часть клеток перекрыта деревьями
+ * и ящиками, а на узком экране часть уходит под шапку или панель. Поэтому сканируем экран
+ * вокруг бойца и оставляем только те точки, где `pick()` вернул ровную свободную клетку.
+ */
+async function moveTargets(page: Page) {
+  return page.evaluate(() => {
+    const store = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__;
+    const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+    const battle = store.getState().battle;
+    const unit = battle.units.find((item: any) => item.id === battle.selectedId);
+    const stage = document.querySelector('[data-testid="battle-stage"]')?.getBoundingClientRect();
+    if (!unit || !stage) return [];
+    const center = view.tileToScreen(unit.x, unit.y);
+    const found: { x: number; y: number; screen: { x: number; y: number } }[] = [];
+    for (let dy = -100; dy <= 100; dy += 8) {
+      for (let dx = -140; dx <= 140; dx += 8) {
+        const sx = center.x + dx;
+        const sy = center.y + dy;
+        if (sy < stage.top + 58 || sy > stage.bottom - 44) continue;
+        if (sx < stage.left + 6 || sx > stage.right - 6) continue;
+        const hit = view.pick(sx, sy);
+        // pick() отдаёт только координаты клетки — объект и высоту берём из карты.
+        if (!hit?.tile || hit.unitId) continue;
+        const tile = battle.map.tiles[hit.tile.y * battle.map.w + hit.tile.x];
+        if (!tile || tile.object || tile.height !== 0) continue;
+        if (Math.abs(tile.x - unit.x) + Math.abs(tile.y - unit.y) > 3) continue;
+        found.push({ x: tile.x, y: tile.y, screen: { x: sx, y: sy } });
+      }
+    }
+    return found;
+  });
+}
+
 test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценарий', () => {
   const errors: string[] = [];
 
@@ -97,44 +133,13 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     expect(before.battle?.units.filter((unit) => unit.faction === 'xcom')).toHaveLength(4);
     expect(before.battle?.units.filter((unit) => unit.faction === 'alien')).toHaveLength(3);
 
-    // Перемещение по тапу на клетку: пробуем соседние ровные клетки, пока боец не сдвинется.
+    // Перемещение по тапу на клетку: ищем точки экрана, где луч попадает в ровную свободную клетку.
     const selected = before.battle!.units.find((unit) => unit.id === before.battle!.selectedId)!;
-    const candidates = await page.evaluate(() => {
-      const store = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__;
-      const battle = store.getState().battle;
-      const unit = battle.units.find((u: any) => u.id === battle.selectedId);
-      const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
-      const stage = document.querySelector('[data-testid="battle-stage"]')?.getBoundingClientRect();
-      const list: { x: number; y: number; screen: { x: number; y: number } }[] = [];
-      for (const [dx, dy] of [
-        [1, 0],
-        [0, 1],
-        [-1, 0],
-        [0, -1],
-        [2, 0],
-        [0, 2],
-        [1, 1],
-        [-1, -1],
-        [1, -1],
-        [-1, 1]
-      ]) {
-        const x = unit.x + dx;
-        const y = unit.y + dy;
-        const tile = battle.map.tiles[y * battle.map.w + x];
-        // Ровная клетка без объектов: проекция её центра совпадает с лучом пика.
-        if (!tile || tile.object || tile.height !== 0) continue;
-        const screen = view.tileToScreen(x, y);
-        // Не кликаем под шапкой, мини-картой и нижней панелью: границы считаем от сцены.
-        if (!stage) continue;
-        if (screen.y < stage.top + 56 || screen.y > stage.bottom - 40) continue;
-        if (screen.x > stage.right - 180) continue;
-        // Луч должен попадать именно в эту клетку: иначе тап уйдёт в дерево перед ней.
-        const hit = view.pick(screen.x, screen.y);
-        if (!hit.tile || hit.tile.x !== x || hit.tile.y !== y || hit.unitId) continue;
-        list.push({ x, y, screen });
-      }
-      return list;
-    });
+    let candidates: { x: number; y: number; screen: { x: number; y: number } }[] = [];
+    for (let attempt = 0; attempt < 6 && !candidates.length; attempt++) {
+      if (attempt) await page.waitForTimeout(500);
+      candidates = await moveTargets(page);
+    }
     expect(candidates.length).toBeGreaterThan(0);
 
     let moved = selected;
