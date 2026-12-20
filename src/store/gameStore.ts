@@ -35,11 +35,13 @@ import {
   buyAircraft as buyAircraftLogic,
   buyUpgrade as buyUpgradeLogic,
   launchSatellite as launchSatelliteLogic,
+  missionEnemies,
   startResearch,
   updateSoldier
 } from '../logic/geoscape';
 import { addItem, autoEquip, loadoutInfo, removeItem, setArmor, setWeapon } from '../logic/loadout';
 import { marketBuy, marketSell } from '../logic/market';
+import { fetchMods, type ModIssue } from '../logic/mods';
 import { registry } from '../logic/registry';
 import { loadGame, saveGame } from '../logic/save';
 import type { BattleReport, BattleState, GeoState, Screen, Soldier } from '../logic/types';
@@ -62,9 +64,14 @@ interface GameStore {
   alienDelayMs: number;
   /** Идёт генерация карты боя. */
   loading: boolean;
+  /** Подключённые JSON-моды и ошибки их разбора. */
+  mods: { names: string[]; issues: ModIssue[]; loaded: boolean };
+  /** Время последнего автосохранения (мс) — для индикатора в интерфейсе. */
+  savedAt: number | null;
 
   newGame: (difficulty?: 'норма' | 'сложно') => void;
   continueGame: () => boolean;
+  loadMods: () => Promise<void>;
   toMenu: () => void;
   toGeo: () => void;
   advance: (minutes: number) => void;
@@ -121,6 +128,7 @@ function syncBattleEquipment(state: { battle: BattleState | null }, soldier: Sol
   const medkits = soldier.items.find((it) => it.itemId === 'medkit')?.count ?? 0;
   const grenades = soldier.items.find((it) => it.itemId === 'grenade')?.count ?? 0;
   const weaponChanged = unit.weaponId !== soldier.weaponId;
+  const mags = soldier.items.find((it) => it.itemId === 'magazine')?.count ?? 0;
   return {
     ...battle,
     units: battle.units.map((u) =>
@@ -130,7 +138,8 @@ function syncBattleEquipment(state: { battle: BattleState | null }, soldier: Sol
             ...u,
             weaponId: soldier.weaponId,
             ammo: weaponChanged ? weapon.ammo : Math.min(u.ammo, weapon.ammo),
-            ammoReserve: weaponChanged ? Math.max(0, u.ammoReserve) : u.ammoReserve,
+            // Запас патронов считается по магазинам: иначе смена оружия оставляла «чужие» патроны.
+            ammoReserve: weaponChanged ? mags * weapon.ammo : u.ammoReserve,
             armor: armor.armor,
             medkits,
             grenades
@@ -156,6 +165,18 @@ export const useGame = create<GameStore>((set, get) => ({
   seed: 1,
   alienDelayMs: 420,
   loading: false,
+  mods: { names: [], issues: [], loaded: false },
+  savedAt: null,
+
+  loadMods: async () => {
+    const result = await fetchMods();
+    set({ mods: { names: result.names, issues: result.issues, loaded: true } });
+    if (result.issues.length) {
+      get().pushToast(`Моды: ${result.issues.length} ошибк(и) — подробности в окне «Моды».`, 'warn');
+    } else if (result.names.length) {
+      get().pushToast(`Подключены моды: ${result.names.join(', ')}.`, 'good');
+    }
+  },
 
   pushToast: (text, kind = 'info') =>
     set((state) => ({ toasts: [...state.toasts.slice(-3), { id: ++toastId, text, kind }] })),
@@ -343,7 +364,7 @@ export const useGame = create<GameStore>((set, get) => ({
       const battle = createBattle({
         seed: state.seed + state.geo.time,
         soldiers: squad,
-        alienIds: ['grey', 'grey', 'brute'],
+        alienIds: missionEnemies(state.geo),
         missionName: country
           ? `Задание командного центра: ${country.name}`
           : state.geo.ufo?.crashed
@@ -572,7 +593,7 @@ export const useGame = create<GameStore>((set, get) => ({
 
   saveNow: () => {
     const { geo, battle, screen } = get();
-    saveGame(geo, screen === 'battle' ? battle : null);
+    if (saveGame(geo, screen === 'battle' ? battle : null)) set({ savedAt: Date.now() });
   }
 }));
 

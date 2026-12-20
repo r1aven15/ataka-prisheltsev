@@ -1,0 +1,2 @@
+77d57c81dfe5ecf9e8dac8ddc2fe8a3a81de39063a50f9784a87da6ba9aaaba9  dist/android/app-release.apk
+8415977ed0aabd006500eb7b70667bed63c11f76c813bc9a9b7a57987c7141f6  dist/android/app-debug.apk

@@ -37,6 +37,18 @@ export function createCountries(): Country[] {
   return COUNTRY_SEEDS.map((country) => ({ ...country, missions: 0, saved: 0 }));
 }
 
+/** Сколько и каких пришельцев высадится на задание: чем больше миссий, тем плотнее оборона. */
+export function missionEnemies(geo: GeoState): string[] {
+  const progress = geo.stats.missions + geo.stats.wins;
+  const count = Math.min(6, 3 + Math.floor(progress / 3) + (progress >= 5 ? 1 : 0) + (geo.difficulty === 'сложно' ? 1 : 0));
+  const list = ['grey', 'grey', 'brute'];
+  // Тяжёлые типы приходят раньше «заполнения» Серыми, иначе лимит в шесть вытесняет новичков.
+  if (progress >= 7) list.push('muton');
+  if (progress >= 5) list.push('brute');
+  while (list.length < count) list.push('grey');
+  return list.slice(0, count);
+}
+
 /** Суточные поступления: страны платят меньше при высокой панике. */
 export function dailyFunding(geo: GeoState): number {
   return geo.countries.reduce((sum, country) => sum + Math.round(country.funding * (1 - country.panic / 220)), 0);

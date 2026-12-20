@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
+import { sfx } from './game/sfx';
 import './styles/index.css';
 
 import { useGame } from './store/gameStore';
@@ -33,3 +34,9 @@ window.addEventListener('unhandledrejection', (event) => showFatal(String((event
 (window as unknown as { __GAME__: typeof useGame }).__GAME__ = useGame;
 
 createRoot(document.getElementById('root')!).render(<App />);
+
+// Моды подключаются после первого рендера: сеть не должна задерживать старт игры.
+void useGame.getState().loadMods();
+
+// Звук доступен только после жеста пользователя: готовим контекст заранее.
+window.addEventListener('pointerdown', () => sfx.init(), { once: true });

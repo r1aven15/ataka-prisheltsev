@@ -321,7 +321,9 @@ export function shotChance(state: BattleState, shooterId: string, targetId: stri
   const distancePenalty = Math.max(0, (dist - 4) * 2.4);
   const cover = coverAt(state.map, target.x, target.y) * 0.5 + (target.stance === 'crouch' ? 12 : 0);
   const height = (tileAt(state.map, shooter.x, shooter.y)?.height ?? 0) - (tileAt(state.map, target.x, target.y)?.height ?? 0);
-  const chance = shooter.aim + weaponAim - distancePenalty - cover + height * 4;
+  // Мораль ниже 55 снижает меткость: пси-удар Серых и потери в отряде теперь реально мешают стрелять.
+  const moralePenalty = Math.max(0, 55 - shooter.morale) * 0.5;
+  const chance = shooter.aim + weaponAim - distancePenalty - cover + height * 4 - moralePenalty;
   return Math.round(Math.min(95, Math.max(5, chance)));
 }
 
@@ -509,6 +511,12 @@ function bestTargetFor(state: BattleState, alien: BattleUnit): BattleUnit | null
 
 function alienAct(state: BattleState, alien: BattleUnit) {
   const weapon = registry.weapon(alien.weaponId);
+  // Пришельцы меняют магазин бесплатно, иначе к концу боя они просто перестают стрелять.
+  if (alien.ammo <= 0 && alien.ammoReserve > 0) {
+    const need = Math.min(weapon.ammo, alien.ammoReserve);
+    alien.ammo += need;
+    alien.ammoReserve -= need;
+  }
   const target = bestTargetFor(state, alien);
 
   if (target) {
@@ -812,7 +820,9 @@ export function battleLoot(state: BattleState): Record<string, number> {
   };
   for (const unit of state.units) {
     if (unit.faction !== 'alien' || unit.alive) continue;
-    add(unit.alienId === 'armored' ? 'corpse_armored' : 'corpse_grey', 1);
+    // Ключ трупа берём по id пришельца: 'brute' — Броненосец, 'muton' — Мутон.
+    const corpse = unit.alienId === 'brute' ? 'corpse_armored' : unit.alienId === 'muton' ? 'corpse_muton' : 'corpse_grey';
+    add(corpse, 1);
     add('weapon_fragment', 1);
     add('alien_alloy', 1);
     if (unit.alienId === 'armored') add('ufo_power', 1);
