@@ -70,7 +70,15 @@ export interface BattleUnit {
   ammoReserve: number;
   grenades: number;
   medkits: number;
+  /** Ракеты к ракетнице: у тяжёлого оружия их две сверх рюкзака. */
+  rockets?: number;
   stance: 'stand' | 'crouch';
+  /** Тяжело ранен и ждёт реанимации: не действует, но ещё не погиб. */
+  downed?: boolean;
+  /** Сколько ходов осталось до смерти без реанимации. */
+  bleedOut?: number;
+  /** Бойца вынесли с поля боя: после миссии он уходит в госпиталь. */
+  medevaced?: boolean;
   /** Боец в режиме наблюдения: стреляет по движущимся пришельцам в их ход. */
   overwatch?: boolean;
   alive: boolean;
@@ -94,6 +102,8 @@ export type BattleEvent =
   | { type: 'explosion'; x: number; y: number; radius: number }
   | { type: 'move'; id: string; path: { x: number; y: number }[] }
   | { type: 'death'; id: string; x: number; y: number; faction: Faction }
+  | { type: 'down'; id: string; x: number; y: number }
+  | { type: 'revive'; x: number; y: number }
   | { type: 'heal'; x: number; y: number }
   | { type: 'psionic'; from: { x: number; y: number }; to: { x: number; y: number } }
   | { type: 'pickup'; x: number; y: number; kind: PickupKind };
@@ -130,6 +140,10 @@ export interface Soldier {
   id: string;
   name: string;
   rank: string;
+  /** Идентификатор звания в таблице `RANKS` (для бонусов и прогресса). */
+  rankId?: string;
+  /** Минуты в госпитале: пока > 0, боец не летает на задания. */
+  injury?: number;
   stats: UnitStats;
   missions: number;
   kills: number;
@@ -233,4 +247,6 @@ export interface BattleReport {
   loot?: Record<string, number>;
   /** Задание какой страны выполнялось. */
   countryId?: string;
+  /** Бойцы, вынесенные с поля боя ранеными: уходят в госпиталь. */
+  wounded?: string[];
 }

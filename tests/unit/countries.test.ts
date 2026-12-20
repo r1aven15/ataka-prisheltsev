@@ -106,11 +106,12 @@ describe('наблюдение и свободный поиск', () => {
     expect(setOverwatch(state, unit.id)).toBe(false);
   });
 
-  it('в начале хода пришельцев бойцы с TU встают в наблюдение', () => {
+  it('в начале хода пришельцев наблюдение само не включается', () => {
     const state = battle();
     state.contact = true;
     beginAlienTurn(state);
-    expect(state.units[0].overwatch).toBe(true);
+    // Раньше бойцы вставали в наблюдение автоматически — и пришельцы всегда получали ответный огонь.
+    expect(state.units[0].overwatch).toBeFalsy();
   });
 
   it('контакт появляется, когда боец видит пришельца', () => {

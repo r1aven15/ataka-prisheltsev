@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { registry } from '../logic/registry';
 import { availableArmor, availableItems, availableWeapons, itemCount, loadoutInfo } from '../logic/loadout';
 import { availableResearch, researchBlocker } from '../logic/geoscape';
+import { xpToNext } from '../logic/ranks';
 import { useGame } from '../store/gameStore';
 import { Bar, Btn, Divider, Panel, Stat, Tag } from './common';
 
@@ -122,7 +123,7 @@ export function SoldiersPanel({ onClose, onOpenLoadout }: { onClose: () => void;
   return (
     <Panel
       title="Личный состав"
-      subtitle={`боеготовых: ${geo.soldiers.filter((s) => s.alive).length}`}
+      subtitle={`боеготовых: ${geo.soldiers.filter((s) => s.alive && !(s.injury && s.injury > 0)).length} · госпиталь: ${geo.soldiers.filter((s) => (s.injury ?? 0) > 0).length}`}
       onClose={onClose}
       testId="panel-soldiers"
       className="h-full"
@@ -137,6 +138,7 @@ export function SoldiersPanel({ onClose, onOpenLoadout }: { onClose: () => void;
           const weapon = registry.weapon(soldier.weaponId);
           const armor = registry.armor(soldier.armorId);
           const info = loadoutInfo(soldier);
+          const next = xpToNext(soldier);
           return (
             <div
               key={soldier.id}
@@ -150,6 +152,13 @@ export function SoldiersPanel({ onClose, onOpenLoadout }: { onClose: () => void;
                   </div>
                   <div className="truncate text-[10px] text-ufo-dim">
                     {weapon.short} · {armor.name} · {info.weight}/{info.capacity} кг
+                  </div>
+                  <div className="truncate text-[10px] text-ufo-dim" data-testid={`soldier-rank-${soldier.id}`}>
+                    {soldier.injury && soldier.injury > 0
+                      ? `госпиталь: ${Math.ceil(soldier.injury / 60)} ч`
+                      : next
+                        ? `опыт ${next.have}/${next.need} → ${next.next.name}`
+                        : 'полковник · элита'}
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-1">

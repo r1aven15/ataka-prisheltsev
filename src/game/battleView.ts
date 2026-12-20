@@ -523,10 +523,19 @@ export class BattleView {
       view.baseY = wy;
       view.group.position.set(wx, wy, wz);
       view.bar.update(unit.hp, unit.maxHp, unit.faction);
-      if (!unit.alive && view.death < 0) view.death = 0;
+      // Раненый лежит без сознания: модель остаётся на карте, пока его не поднимут.
+      if (unit.downed) view.death = 1;
+      if (unit.alive && view.death >= 0) {
+        view.death = -1;
+        if (view.corpse) {
+          this.engine.scene.remove(view.corpse);
+          view.corpse = undefined;
+        }
+      }
+      if (!unit.alive && !unit.downed && view.death < 0) view.death = 0;
       // Пока идёт падение, модель видима: труп-подложка появляется в конце анимации.
-      view.group.visible = unit.alive || (view.death >= 0 && view.death < 1);
-      if (!unit.alive && view.death >= 1 && !view.corpse) {
+      view.group.visible = unit.alive || unit.downed || (view.death >= 0 && view.death < 1);
+      if (!unit.alive && !unit.downed && view.death >= 1 && !view.corpse) {
         const corpse = new THREE.Mesh(
           new THREE.BoxGeometry(0.62, 0.1, 0.34),
           new THREE.MeshStandardMaterial({ color: unit.faction === 'alien' ? 0x5b4a4a : 0x2c3a42, roughness: 1 })
@@ -812,6 +821,10 @@ export class BattleView {
         }
       } else if (event.type === 'explosion') {
         this.fx.explosion(world(event.x, event.y, 0.25), event.radius);
+      } else if (event.type === 'down') {
+        this.fx.death(world(event.x, event.y, 0.5), 'xcom');
+      } else if (event.type === 'revive') {
+        this.fx.heal(world(event.x, event.y, 0.6));
       } else if (event.type === 'death') {
         this.fx.death(world(event.x, event.y, 0.5), event.faction);
       } else if (event.type === 'heal' || event.type === 'pickup') {

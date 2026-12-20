@@ -10,7 +10,7 @@ import { useGame } from '../store/gameStore';
 import { Bar, Btn, MusicToggle, Panel, SfxToggle, Tag, Toasts } from './common';
 import { DossierPanel, HelpPanel, LoadoutPanel } from './panels';
 
-type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade';
+type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade' | 'rocket';
 type PanelKind = 'dossier' | 'journal' | 'help' | 'squad' | null;
 
 /** Мини-карта 100×100: туман, отряд, замеченные пришельцы, артефакты. Тап — перенос камеры. */
@@ -91,6 +91,10 @@ function playEventSounds(events: BattleEvent[]) {
       sfx.play('explosion');
     } else if (event.type === 'death') {
       sfx.play('death');
+    } else if (event.type === 'down') {
+      sfx.play('down');
+    } else if (event.type === 'revive') {
+      sfx.play('revive');
     } else if (event.type === 'heal') {
       sfx.play('heal');
     } else if (event.type === 'pickup') {
@@ -104,7 +108,8 @@ const WEAPON_GLYPH: Record<string, string> = {
   rifle: '🔫',
   heavy: '🛠',
   laser: '⚡',
-  plasma: '☄'
+  plasma: '☄',
+  rocket: '🚀'
 };
 
 const BAR_TONE: Record<string, string> = {
@@ -141,6 +146,7 @@ export function BattleHud() {
   const useMedkit = useGame((s) => s.useMedkit);
   const toggleStance = useGame((s) => s.toggleStance);
   const toggleOverwatch = useGame((s) => s.toggleOverwatch);
+  const reviveNearest = useGame((s) => s.reviveNearest);
   const retreat = useGame((s) => s.retreat);
   const loadoutSoldierId = useGame((s) => s.loadoutSoldierId);
   const openLoadout = useGame((s) => s.openLoadout);
@@ -155,6 +161,19 @@ export function BattleHud() {
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  const downedSeen = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!battle) return;
+    for (const unit of battle.units) {
+      if (unit.downed && !downedSeen.current.has(unit.id)) {
+        downedSeen.current.add(unit.id);
+        useGame.getState().pushToast(`${unit.name} ранен! ${unit.bleedOut ?? 0} ходов на реанимацию аптечкой.`, 'warn');
+      } else if (!unit.downed) {
+        downedSeen.current.delete(unit.id);
+      }
+    }
+  }, [battle]);
 
   const turnKey = battle ? `${battle.turn}:${battle.phase}` : 'none';
   const bannerTurn = useRef('none');
@@ -207,6 +226,11 @@ export function BattleHud() {
             setMode('move');
             return;
           }
+          if (currentMode === 'rocket') {
+            state.fireRocketAt(x, y);
+            setMode('move');
+            return;
+          }
           if (currentMode.startsWith('shoot') && occupant && visible) {
             state.shootAt(occupant.id, currentMode === 'shoot-aimed' ? 'aimed' : 'snap');
             setMode('move');
@@ -221,8 +245,17 @@ export function BattleHud() {
           const unit = current.units.find((u) => u.id === id);
           if (!unit) return;
           if (unit.faction === 'alien') {
-            state.shootAt(id, modeRef.current === 'shoot-snap' ? 'snap' : 'aimed');
-            setMode('move');
+            // Стрельба — только в режиме огня: раньше клик по пришельцу в режиме движения стрелял сам.
+            if (modeRef.current.startsWith('shoot')) {
+              state.shootAt(id, modeRef.current === 'shoot-snap' ? 'snap' : 'aimed');
+              setMode('move');
+            } else {
+              state.pushToast('Пришелец: выберите «Огонь» или «Прицел», чтобы стрелять.', 'info');
+            }
+            return;
+          }
+          if (unit.downed) {
+            state.reviveAt(id);
             return;
           }
           state.selectUnit(id);
@@ -294,6 +327,11 @@ export function BattleHud() {
   const aliensLeft = battle.units.filter((u) => u.faction === 'alien' && u.alive).length;
   const weapon = selected ? registry.weapon(selected.weaponId) : null;
   const targetUnit = hover ? battle.units.find((u) => u.alive && u.faction === 'alien' && u.x === hover.x && u.y === hover.y) : undefined;
+  const downed = battle.units.filter((u) => u.faction === 'xcom' && u.downed);
+  const reviveTarget = selected
+    ? downed.find((u) => Math.max(Math.abs(u.x - selected.x), Math.abs(u.y - selected.y)) <= 1)
+    : undefined;
+  const rockets = selected?.rockets ?? 0;
 
   const activate = (next: Mode) => setMode((current) => (current === next ? 'move' : next));
 
@@ -492,9 +530,11 @@ export function BattleHud() {
                         className={`flex shrink-0 items-center gap-1 border px-1 py-0.5 ${
                           battle.selectedId === unit.id
                             ? 'border-ufo-accent bg-ufo-accent/10'
-                            : unit.alive
-                              ? 'border-ufo-line/70'
-                              : 'border-ufo-danger/40 opacity-50'
+                            : unit.downed
+                              ? 'border-ufo-danger bg-ufo-danger/10'
+                              : unit.alive
+                                ? 'border-ufo-line/70'
+                                : 'border-ufo-danger/40 opacity-50'
                         }`}
                         data-testid={`squad-${unit.id}`}
                       >
@@ -502,9 +542,15 @@ export function BattleHud() {
                           {unit.overwatch ? <span className="text-ufo-accent">◉ </span> : null}
                           {unit.name.split(' ')[0]}
                         </span>
-                        <span className={`font-mono text-[9px] ${unit.hp / unit.maxHp < 0.35 ? 'text-ufo-danger' : 'text-ufo-accent'}`}>
-                          {Math.max(0, unit.hp)}
-                        </span>
+                        {unit.downed ? (
+                          <span className="font-mono text-[9px] text-ufo-danger" data-testid={`squad-down-${unit.id}`}>
+                            ✚{unit.bleedOut ?? 0}
+                          </span>
+                        ) : (
+                          <span className={`font-mono text-[9px] ${unit.hp / unit.maxHp < 0.35 ? 'text-ufo-danger' : 'text-ufo-accent'}`}>
+                            {Math.max(0, unit.hp)}
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -528,6 +574,7 @@ export function BattleHud() {
                       {selected ? selected.ammo : 0}
                       <span className="text-[9px] text-ufo-dim">/{weapon?.ammo ?? 0}</span>
                       <span className="ml-1 text-[8.5px] text-ufo-dim">+{selected?.ammoReserve ?? 0}</span>
+                      {rockets > 0 ? <span className="ml-1 text-[8.5px] text-ufo-warm" data-testid="hud-rockets">🚀{rockets}</span> : null}
                     </div>
                   </div>
                   <span className="ml-auto" onClick={(event) => event.stopPropagation()}>
@@ -542,7 +589,7 @@ export function BattleHud() {
                   </span>
                 </div>
 
-                <div className="grid min-w-0 flex-1 grid-cols-3 gap-1 sm:grid-cols-9">
+                <div className="grid min-w-0 flex-1 grid-cols-4 gap-1 sm:grid-cols-11">
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'move'} disabled={battle.phase !== 'player'} onClick={() => activate('move')} testId="hud-move">
                     идти
                   </Btn>
@@ -560,6 +607,26 @@ export function BattleHud() {
                   </Btn>
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" disabled={battle.phase !== 'player' || !selected || selected.medkits <= 0} onClick={useMedkit} testId="hud-medkit">
                     аптечка
+                  </Btn>
+                  <Btn
+                    className="!min-h-[30px] !px-0.5 !text-[9px]"
+                    active={mode === 'rocket'}
+                    disabled={battle.phase !== 'player' || rockets <= 0}
+                    onClick={() => activate('rocket')}
+                    testId="hud-rocket"
+                    title="Ракетница: залп по площади, разрушает укрытия"
+                  >
+                    🚀{rockets}
+                  </Btn>
+                  <Btn
+                    className="!min-h-[30px] !px-0.5 !text-[9px]"
+                    variant="accent"
+                    disabled={battle.phase !== 'player' || !selected || !reviveTarget || selected.medkits <= 0}
+                    onClick={reviveNearest}
+                    testId="hud-revive"
+                    title="Реанимация раненого: нужна аптечка и соседняя клетка"
+                  >
+                    реаним.
                   </Btn>
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" disabled={battle.phase !== 'player' || !selected} onClick={() => selected && openLoadout(selected.id)} testId="hud-loadout">
                     рюкзак
