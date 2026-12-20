@@ -55,11 +55,25 @@ function Minimap({ battle, onJump }: { battle: NonNullable<ReturnType<typeof use
     }
 
     for (const unit of battle.units) {
-      if (!unit.alive) continue;
       const i = unit.y * map.w + unit.x;
-      if (unit.faction === 'alien' && !visible[i]) continue;
-      ctx.fillStyle = unit.faction === 'xcom' ? '#5cf0d2' : '#ff5d5d';
-      ctx.fillRect(unit.x * cell - 0.5, unit.y * cell - 0.5, Math.max(2, cell * 2), Math.max(2, cell * 2));
+      if (unit.faction === 'alien') {
+        if (!unit.alive || !visible[i]) continue;
+        ctx.fillStyle = '#ff5d5d';
+        ctx.fillRect(unit.x * cell - 0.5, unit.y * cell - 0.5, Math.max(2, cell * 2), Math.max(2, cell * 2));
+        continue;
+      }
+      if (!unit.alive && !unit.downed) continue;
+      const size = Math.max(2, cell * 2);
+      const left = unit.x * cell - 0.5;
+      const top = unit.y * cell - 0.5;
+      // Раненый мигает крестом: на мини-карте видно, куда бежать с аптечкой.
+      ctx.fillStyle = unit.downed ? (Math.floor(performance.now() / 400) % 2 ? '#ffffff' : '#5cf0d2') : '#5cf0d2';
+      ctx.fillRect(left, top, size, size);
+      if (unit.downed) {
+        ctx.fillStyle = '#0b1416';
+        ctx.fillRect(left + size * 0.45, top, size * 0.1, size);
+        ctx.fillRect(left, top + size * 0.45, size, size * 0.1);
+      }
     }
   }, [battle]);
 
@@ -526,7 +540,14 @@ export function BattleHud() {
                       <button
                         key={unit.id}
                         type="button"
-                        onClick={() => selectUnit(unit.id)}
+                        onClick={() => {
+                          if (unit.downed) {
+                            // Раненого нельзя выбрать: клик по чипу наводит камеру на тело.
+                            (window as unknown as { __BATTLE_VIEW__?: { focusUnit: (id: string) => void } }).__BATTLE_VIEW__?.focusUnit(unit.id);
+                            return;
+                          }
+                          selectUnit(unit.id);
+                        }}
                         className={`flex shrink-0 items-center gap-1 border px-1 py-0.5 ${
                           battle.selectedId === unit.id
                             ? 'border-ufo-accent bg-ufo-accent/10'

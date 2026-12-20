@@ -731,9 +731,35 @@ test('реанимация раненого и ракетница: HUD, апте
   await expect(page.getByTestId('hud-revive')).toBeEnabled();
   await expect(page.getByTestId('hud-rockets')).toContainText('2');
   await page.getByTestId('hud-rocket').click();
+
+  // Раненый должен лежать на карте и находиться кликом: тело + крест над ним.
+  await page.evaluate((id) => {
+    (window as unknown as { __BATTLE_VIEW__: { focusUnit: (id: string) => void } }).__BATTLE_VIEW__.focusUnit(id);
+  }, ids.wounded);
+  // Ждём, пока тело осядет: по летящей фигуре луч мыши может промахнуться.
+  await expect
+    .poll(
+      () =>
+        page.evaluate((id) => {
+          const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+          return view.unitViews.get(id)?.death as number;
+        }, ids.wounded),
+      { timeout: 5000 }
+    )
+    .toBe(1);
+  const body = await page.evaluate((id) => {
+    const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+    return view.unitScreenPoint(id) as { x: number; y: number };
+  }, ids.wounded);
+  const picked = await page.evaluate((point) => {
+    const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+    return view.pick(point.x, point.y) as { unitId?: string };
+  }, body);
+  expect(picked.unitId, `тело раненого не находится под курсором (${JSON.stringify(body)})`).toBe(ids.wounded);
   await page.screenshot({ path: `${SHOTS}/31-wounded-hud.png` });
 
-  await page.getByTestId('hud-revive').click();
+  // Клик по телу раненого поднимает его так же, как кнопка «реаним.».
+  await page.mouse.click(body.x, body.y);
   await expect
     .poll(async () =>
       page.evaluate(
