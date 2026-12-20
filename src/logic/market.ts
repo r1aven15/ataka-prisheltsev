@@ -38,6 +38,7 @@ const TROPHIES: TrophySpec[] = [
   { id: 'ufo_power', name: 'Энергоблок НЛО', buy: 560, sell: 240, description: 'Силовая установка тарелки. Нужна для «Мстителя».' },
   { id: 'corpse_grey', name: 'Труп «Серого»', buy: 0, sell: 95, description: 'Биоматериал для вскрытия и продажи.', canBuy: false },
   { id: 'corpse_armored', name: 'Труп «Броненосца»', buy: 0, sell: 150, description: 'Тяжёлая броня и мышечные волокна.', canBuy: false },
+  { id: 'corpse_muton', name: 'Труп «Мутона»', buy: 0, sell: 120, description: 'Пехота пришельцев: броня, фильтры, костяк.', canBuy: false },
   { id: 'medkit_charge', name: 'Заряд аптечки', buy: 40, sell: 18, description: 'Расходник для полевой медицины.' }
 ];
 

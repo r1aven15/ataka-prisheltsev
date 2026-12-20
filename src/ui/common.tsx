@@ -1,6 +1,7 @@
 /** Базовые элементы интерфейса: панели, кнопки, полосы, уведомления. */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { music } from '../game/music';
+import { sfx } from '../game/sfx';
 import { useGame } from '../store/gameStore';
 
 export function Btn({
@@ -132,6 +133,12 @@ export function Stat({ label, value, accent = false }: { label: string; value: R
 export function Toasts() {
   const toasts = useGame((s) => s.toasts);
   const clear = useGame((s) => s.clearToasts);
+  useEffect(() => {
+    if (!toasts.length) return;
+    // Уведомления не должны висеть поверх панелей: тишина 6 секунд — и они уходят.
+    const timer = setTimeout(clear, 6000);
+    return () => clearTimeout(timer);
+  }, [toasts, clear]);
   if (!toasts.length) return null;
   return (
     <div className="pointer-events-none fixed left-1/2 top-[84px] z-40 flex w-[92vw] max-w-[420px] -translate-x-1/2 flex-col items-center gap-1 sm:top-11">
@@ -175,6 +182,25 @@ export function MusicToggle({ className = '' }: { className?: string }) {
       title={on ? 'Выключить музыку' : 'Включить музыку'}
     >
       {on ? '♪ вкл' : '♪ выкл'}
+    </button>
+  );
+}
+
+export function SfxToggle({ className = '' }: { className?: string }) {
+  const [on, setOn] = useState(() => sfx.isEnabled);
+  return (
+    <button
+      type="button"
+      className={`border border-ufo-line/70 px-2 py-[3px] font-mono text-[10px] uppercase tracking-wide text-ufo-dim hover:border-ufo-accent/60 hover:text-ufo-accent ${className}`}
+      onClick={() => {
+        const enabled = sfx.toggle();
+        if (enabled) sfx.play('ui');
+        setOn(enabled);
+      }}
+      data-testid="sfx-toggle"
+      title={on ? 'Выключить звуки боя' : 'Включить звуки боя'}
+    >
+      {on ? '♬ вкл' : '♬ выкл'}
     </button>
   );
 }

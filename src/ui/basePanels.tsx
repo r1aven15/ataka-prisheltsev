@@ -6,7 +6,7 @@ import { APK_MIRROR_URL, APP_VERSION, checkForUpdate, openExternal, type UpdateI
 import { useGame } from '../store/gameStore';
 import { Bar, Btn, Divider, Panel, Stat, Tag } from './common';
 
-const TROPHY_IDS = ['alien_alloy', 'elerium', 'ufo_power', 'weapon_fragment', 'corpse_grey', 'corpse_armored'];
+const TROPHY_IDS = ['alien_alloy', 'elerium', 'ufo_power', 'weapon_fragment', 'corpse_grey', 'corpse_armored', 'corpse_muton'];
 
 export function StoragePanel({ onClose }: { onClose: () => void }) {
   const geo = useGame((s) => s.geo);

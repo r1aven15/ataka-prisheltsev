@@ -4,7 +4,7 @@ import { GlobeView } from '../game/globeView';
 import { formatDate, radarRange } from '../logic/geoscape';
 import { useGame } from '../store/gameStore';
 import { Btn, MusicToggle, Panel, Stat, Tag, Toasts } from './common';
-import { DossierPanel, HelpPanel, JournalPanel, LoadoutPanel, ResearchPanel, ShipPanel, SoldiersPanel } from './panels';
+import { DossierPanel, HelpPanel, JournalPanel, LoadoutPanel, ModsPanel, ResearchPanel, ShipPanel, SoldiersPanel } from './panels';
 import { HangarPanel, StoragePanel, UpdatePanel, WorkshopPanel } from './basePanels';
 import { CommandPanel, MarketPanel } from './tradePanels';
 
@@ -23,6 +23,7 @@ type PanelKind =
   | 'update'
   | 'market'
   | 'command'
+  | 'mods'
   | null;
 
 const SPEEDS = [
@@ -30,6 +31,23 @@ const SPEEDS = [
   { label: '1×', value: 2 },
   { label: '5×', value: 10 },
   { label: '30×', value: 60 }
+];
+
+/** Кнопки панелей базы. На телефоне та же лента едет горизонтально, на десктопе — колонкой справа. */
+const ACTIONS: { id: Exclude<PanelKind, null>; label: string; testId: string }[] = [
+  { id: 'command', label: '⌂ Штаб', testId: 'geo-command' },
+  { id: 'market', label: '₿ Рынок', testId: 'geo-market' },
+  { id: 'research', label: '◈ Наука', testId: 'geo-research' },
+  { id: 'workshop', label: '⚙ Мастерская', testId: 'geo-workshop' },
+  { id: 'storage', label: '▣ Склад', testId: 'geo-storage' },
+  { id: 'hangar', label: '✈ Ангар', testId: 'geo-hangar' },
+  { id: 'soldiers', label: '☰ Отряд', testId: 'geo-soldiers' },
+  { id: 'ship', label: '✈ Мститель', testId: 'geo-ship' },
+  { id: 'dossier', label: '◉ Досье', testId: 'geo-dossier' },
+  { id: 'journal', label: '≡ Журнал', testId: 'geo-journal' },
+  { id: 'help', label: '? Помощь', testId: 'geo-help' },
+  { id: 'mods', label: '⧉ Моды', testId: 'geo-mods' },
+  { id: 'update', label: '⟳ Обновл.', testId: 'geo-update' }
 ];
 
 export function GeoHud() {
@@ -42,6 +60,8 @@ export function GeoHud() {
   const toMenu = useGame((s) => s.toMenu);
   const loadoutSoldierId = useGame((s) => s.loadoutSoldierId);
   const openLoadout = useGame((s) => s.openLoadout);
+  const savedAt = useGame((s) => s.savedAt);
+  const mods = useGame((s) => s.mods);
   const [panel, setPanel] = useState<PanelKind>(null);
   const [speed, setSpeed] = useState(2);
 
@@ -116,9 +136,48 @@ export function GeoHud() {
           </div>
         </header>
 
+        {/* На телефоне колонки базы закрывали глобус: оставляем компактную строку статуса. */}
+        <div
+          className="flex items-center gap-1 overflow-x-auto border-b border-ufo-line/40 bg-ufo-deep/60 px-2 py-1 sm:hidden"
+          data-testid="geo-status-mobile"
+        >
+          <Tag tone="accent" className="shrink-0">
+            {geo.base.name}
+          </Tag>
+          <Tag className="shrink-0">бойцы {squadReady}</Tag>
+          <Tag className="shrink-0">радар {radarRange(geo)}°</Tag>
+          {ufo ? (
+            ufo.crashed ? (
+              <Btn
+                className="!min-h-[26px] shrink-0 !px-2 !text-[9.5px]"
+                variant="accent"
+                onClick={startMission}
+                testId="geo-m-crash-mission"
+              >
+                к обломкам
+              </Btn>
+            ) : (
+              <Btn
+                className="!min-h-[26px] shrink-0 !px-2 !text-[9.5px]"
+                variant={ufo.detected ? 'warm' : 'default'}
+                disabled={!geo.interceptor.ready || !ufo.detected}
+                onClick={intercept}
+                testId="geo-m-intercept"
+              >
+                {geo.interceptor.ready ? 'перехват' : 'дозаправка'}
+              </Btn>
+            )
+          ) : (
+            <Tag className="shrink-0">эфир тих</Tag>
+          )}
+          <span className="ml-auto shrink-0 font-mono text-[9px] text-ufo-dim" data-testid="geo-saved-mobile">
+            {savedAt ? `сохр. ${new Date(savedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : ''}
+          </span>
+        </div>
+
         <div className="flex min-h-0 flex-1">
           {/* Левая колонка: база и контакт */}
-          <div className="flex w-[186px] shrink-0 flex-col gap-1.5 p-2">
+          <div className="hidden w-[186px] shrink-0 flex-col gap-1.5 p-2 sm:flex">
             <div className="ufo-panel-flat px-2 py-1.5" data-testid="geo-base">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] text-ufo-text">{geo.base.name}</span>
@@ -173,45 +232,33 @@ export function GeoHud() {
             </div>
           </div>
 
-          {/* Правая колонка кнопок */}
-          <div className="ml-auto flex w-[124px] shrink-0 flex-col gap-1 overflow-y-auto p-2">
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('command')} testId="geo-command">
-              ⌂ Штаб
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('market')} testId="geo-market">
-              ₿ Рынок
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('research')} testId="geo-research">
-              ◈ Наука
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('workshop')} testId="geo-workshop">
-              ⚙ Мастерская
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('storage')} testId="geo-storage">
-              ▣ Склад
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('hangar')} testId="geo-hangar">
-              ✈ Ангар
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('soldiers')} testId="geo-soldiers">
-              ☰ Отряд
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('ship')} testId="geo-ship">
-              ✈ Мститель
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('dossier')} testId="geo-dossier">
-              ◉ Досье
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('journal')} testId="geo-journal">
-              ≡ Журнал
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('help')} testId="geo-help">
-              ? Помощь
-            </Btn>
-            <Btn className="!min-h-[27px] !justify-start !px-1.5 !py-0 !text-[9px]" onClick={() => setPanel('update')} testId="geo-update">
-              ⟳ Обновл.
-            </Btn>
+          {/* Правая колонка кнопок (десктоп) */}
+          <div className="ml-auto hidden w-[124px] shrink-0 flex-col gap-1 overflow-y-auto p-2 sm:flex">
+            {ACTIONS.map((action) => (
+              <Btn
+                key={action.id}
+                className="!min-h-[27px] shrink-0 !justify-start !px-1.5 !py-0 !text-[9px]"
+                onClick={() => setPanel(action.id)}
+                testId={action.testId}
+              >
+                {action.label}
+              </Btn>
+            ))}
           </div>
+        </div>
+
+        {/* Лента действий для телефона: горизонтальная прокрутка вместо колонки поверх глобуса. */}
+        <div className="flex gap-1 overflow-x-auto px-2 py-1 sm:hidden" data-testid="geo-actions-mobile">
+          {ACTIONS.map((action) => (
+            <Btn
+              key={action.id}
+              className="!min-h-[30px] shrink-0 !px-2 !text-[9.5px]"
+              onClick={() => setPanel(action.id)}
+              testId={`${action.testId}-m`}
+            >
+              {action.label}
+            </Btn>
+          ))}
         </div>
 
         {/* Нижняя панель */}
@@ -232,6 +279,20 @@ export function GeoHud() {
               Наука
             </Btn>
           </div>
+          <span
+            className="ml-auto hidden shrink-0 font-mono text-[9.5px] text-ufo-dim sm:ml-2 sm:inline"
+            data-testid="geo-saved"
+            title="Прогресс сохраняется автоматически"
+          >
+            {savedAt
+              ? `сохранено ${new Date(savedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`
+              : 'автосохранение'}
+          </span>
+          {mods.names.length > 0 && (
+            <span className="shrink-0 font-mono text-[9.5px] text-ufo-accent" data-testid="geo-mods-badge">
+              моды: {mods.names.length}
+            </span>
+          )}
           <div className="ml-auto hidden items-center gap-3 font-mono text-[10px] text-ufo-dim md:flex">
             <MusicToggle />
             <span>миссий: {geo.stats.missions}</span>
@@ -256,6 +317,7 @@ export function GeoHud() {
             {panel === 'update' && <UpdatePanel onClose={() => setPanel(null)} />}
             {panel === 'market' && <MarketPanel onClose={() => setPanel(null)} />}
             {panel === 'command' && <CommandPanel onClose={() => setPanel(null)} />}
+            {panel === 'mods' && <ModsPanel onClose={() => setPanel(null)} />}
             {panel === 'base' && (
               <Panel title={geo.base.name} subtitle="постройки" onClose={() => setPanel(null)} testId="panel-base" className="h-full">
                 <div className="grid grid-cols-2 gap-1.5">

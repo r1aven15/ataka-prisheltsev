@@ -338,6 +338,63 @@ export function LoadoutPanel({ soldierId, onClose }: { soldierId: string; onClos
   );
 }
 
+export function ModsPanel({ onClose }: { onClose: () => void }) {
+  const mods = useGame((s) => s.mods);
+  const loadMods = useGame((s) => s.loadMods);
+  const data = registry.get();
+  return (
+    <Panel title="Моды" subtitle="JSON поверх базового контента" onClose={onClose} testId="panel-mods" className="h-full">
+      <div className="flex flex-wrap items-center gap-2">
+        <span data-testid="mods-count">
+          <Tag tone={mods.names.length ? 'accent' : 'default'}>подключено: {mods.names.length}</Tag>
+        </span>
+        <Tag>оружие {data.weapons.length}</Tag>
+        <Tag>пришельцы {data.aliens.length}</Tag>
+        <Tag>темы {data.research.length}</Tag>
+        <Btn className="!min-h-[28px] !px-2 !text-[10px]" onClick={() => void loadMods()} testId="mods-reload">
+          Перечитать
+        </Btn>
+      </div>
+
+      {mods.names.length > 0 ? (
+        <div className="mt-2 space-y-1">
+          {mods.names.map((name) => (
+            <div key={name} className="border border-ufo-accent/40 bg-ufo-accent/5 px-2 py-1 text-[11px] text-ufo-accent">
+              {name}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-[11px] leading-snug text-ufo-dim" data-testid="mods-empty">
+          Моды не подключены. Игра работает на базовом контенте.
+        </p>
+      )}
+
+      {mods.issues.length > 0 && (
+        <div className="mt-3 border border-ufo-danger/50 bg-ufo-danger/5 p-2" data-testid="mods-issues">
+          <div className="ufo-label mb-1 text-ufo-danger">ошибки разбора</div>
+          {mods.issues.map((issue, index) => (
+            <p key={`${issue.file}-${index}`} className="font-mono text-[10px] leading-snug text-ufo-danger/90">
+              {issue.file}: {issue.message}
+            </p>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-3 space-y-1 text-[10.5px] leading-snug text-ufo-text/80">
+        <p className="ufo-label">как добавить мод</p>
+        <p>1. Положите JSON в папку `mods` рядом с игрой (в APK — в assets/public/mods).</p>
+        <p>2. Впишите имя файла в `mods/index.json`: {'{ "mods": ["mods/my-mod.json"] }'}.</p>
+        <p>3. Перезапустите игру или нажмите «Перечитать».</p>
+        <p className="text-ufo-dim">
+          Записи с существующим id заменяют поля базовой записи, новые id добавляются. Файл с ошибкой отклоняется целиком,
+          поэтому опечатка не ломает баланс. Образец — `mods/example.json`.
+        </p>
+      </div>
+    </Panel>
+  );
+}
+
 export function DossierPanel({ onClose }: { onClose: () => void }) {
   const geo = useGame((s) => s.geo);
   const aliens = registry.get().aliens;

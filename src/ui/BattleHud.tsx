@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { BattleView } from '../game/battleView';
 import { initialQuality } from '../game/quality';
+import { sfx } from '../game/sfx';
 import { pathFor, reachableFor, shotChance } from '../logic/battle';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
-import { Bar, Btn, MusicToggle, Panel, Tag, Toasts } from './common';
+import { Bar, Btn, MusicToggle, Panel, SfxToggle, Tag, Toasts } from './common';
 import { DossierPanel, HelpPanel, LoadoutPanel } from './panels';
 
 type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade';
@@ -80,6 +81,24 @@ function Minimap({ battle, onJump }: { battle: NonNullable<ReturnType<typeof use
   );
 }
 
+/** Звук по событиям боя: выстрелы, взрывы, лечение и подбор артефактов. */
+function playEventSounds(events: BattleEvent[]) {
+  for (const event of events) {
+    if (event.type === 'shot') {
+      sfx.play(event.faction === 'xcom' ? 'shot' : 'alien-shot');
+      if (event.hit) sfx.play('hit');
+    } else if (event.type === 'explosion') {
+      sfx.play('explosion');
+    } else if (event.type === 'death') {
+      sfx.play('death');
+    } else if (event.type === 'heal') {
+      sfx.play('heal');
+    } else if (event.type === 'pickup') {
+      sfx.play('pickup');
+    }
+  }
+}
+
 const WEAPON_GLYPH: Record<string, string> = {
   pistol: '🔫',
   rifle: '🔫',
@@ -138,16 +157,19 @@ export function BattleHud() {
   }, [mode]);
 
   const turnKey = battle ? `${battle.turn}:${battle.phase}` : 'none';
+  const bannerTurn = useRef('none');
 
   useEffect(() => {
-    if (!battle) return;
+    // Баннер — только на смену хода: выбор бойца не должен мигать заголовком.
+    if (!battle || bannerTurn.current === turnKey) return;
+    bannerTurn.current = turnKey;
     const alien = battle.phase === 'alien';
     setBanner({
       text: alien ? 'ХОД ПРИШЕЛЬЦЕВ' : `ХОД ${battle.turn}`,
       hint: alien ? 'противник действует — подождите' : 'ваш ход: выберите бойца и действуйте',
       tone: alien ? 'alien' : 'player'
     });
-    const timer = setTimeout(() => setBanner(null), alien ? 1500 : 1400);
+    const timer = setTimeout(() => setBanner(null), alien ? 1800 : 1600);
     return () => clearTimeout(timer);
   }, [turnKey, battle]);
 
@@ -227,7 +249,10 @@ export function BattleHud() {
     const view = viewRef.current;
     if (!view || !battle) return;
     view.setBattle(battle);
-    if (battle.events.length) view.playEvents(battle.events as BattleEvent[]);
+    if (battle.events.length) {
+      view.playEvents(battle.events as BattleEvent[]);
+      playEventSounds(battle.events as BattleEvent[]);
+    }
     const unit = battle.units.find((u) => u.id === battle.selectedId);
     if (unit && unit.alive) {
       const reach = reachableFor(battle, unit.id);
@@ -315,8 +340,9 @@ export function BattleHud() {
             {battle.contact ? 'бой' : 'поиск'}
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            <span className="hidden sm:block">
+            <span className="hidden sm:flex sm:gap-1">
               <MusicToggle />
+              <SfxToggle />
             </span>
             <Btn className="!min-h-[28px] !px-2 !text-[10px]" onClick={() => setPanel('dossier')} testId="battle-dossier">
               досье

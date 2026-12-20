@@ -212,7 +212,9 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     await page.getByTestId('menu-new-game').click();
     await page.waitForTimeout(1200);
     await page.getByTestId('geo-start-mission').click();
-    await page.waitForTimeout(2500);
+    // Баннер хода живёт полторы секунды: ждём его сразу после загрузки карты.
+    await expect(page.getByTestId('turn-banner')).toContainText(/ход/i);
+    await page.waitForTimeout(600);
 
     const camBefore = await page.evaluate(() => {
       const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
@@ -240,7 +242,6 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     const third = await page.evaluate(() => (window as unknown as { __GAME__: any }).__GAME__.getState().battle.selectedId);
     expect(third).not.toBe(second);
 
-    await expect(page.getByTestId('turn-banner')).toContainText(/ход/i);
     await page.screenshot({ path: `${SHOTS}/09-turn-banner.png` });
   });
 
@@ -729,5 +730,74 @@ test('графика: бюджет draw calls и качество моделей
   expect(detail.meshes / detail.units).toBeLessThanOrEqual(16);
 
   await page.screenshot({ path: `${SHOTS}/28-graphics-battle.png` });
+  expect(errors).toHaveLength(0);
+});
+
+test('геоскейп на телефоне: панели не закрывают глобус', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await expect(page.getByTestId('geo-globe')).toBeVisible();
+  await page.waitForTimeout(1200);
+
+  // Колонки базы на телефоне скрыты, вместо них — строка статуса и лента действий.
+  await expect(page.getByTestId('geo-status-mobile')).toBeVisible();
+  await expect(page.getByTestId('geo-actions-mobile')).toBeVisible();
+  await expect(page.getByTestId('geo-base')).toBeHidden();
+
+  // Глобус занимает почти всю ширину: ни одна панель его не перекрывает.
+  const globe = await page.getByTestId('geo-globe').boundingBox();
+  expect(globe!.width).toBeGreaterThan(340);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  // Действия доступны через мобильную ленту.
+  await page.getByTestId('geo-research-m').click();
+  await expect(page.getByTestId('panel-research')).toBeVisible();
+  await page.getByTestId('panel-research').getByLabel('Закрыть').click();
+  await page.getByTestId('geo-mods-m').click();
+  await expect(page.getByTestId('panel-mods')).toBeVisible();
+  await page.getByTestId('panel-mods').getByLabel('Закрыть').click();
+
+  await page.screenshot({ path: `${SHOTS}/29-geo-mobile.png` });
+  expect(errors).toHaveLength(0);
+});
+
+test('моды: окно показывает состояние и перечитывает index.json', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+  });
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(900);
+
+  await page.getByTestId('geo-mods').click();
+  await expect(page.getByTestId('panel-mods')).toBeVisible();
+  await expect(page.getByTestId('panel-mods')).toContainText('mods/index.json');
+  await expect(page.getByTestId('mods-empty')).toBeVisible();
+  await page.getByTestId('mods-reload').click();
+  await expect.poll(async () =>
+    page.evaluate(() => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().mods.loaded)
+  ).toBe(true);
+  await page.screenshot({ path: `${SHOTS}/30-mods.png` });
+
+  // Образец мода лежит в сборке и описывает оружие с числовыми полями.
+  const example = await page.evaluate(async () => {
+    const response = await fetch('mods/example.json');
+    const data = await response.json();
+    return { name: data.name as string, weapon: data.weapons?.[0] as Record<string, unknown> };
+  });
+  expect(example.name).toContain('карабин');
+  expect(example.weapon.id).toBe('arc_rifle');
+  expect(typeof example.weapon.damage).toBe('number');
   expect(errors).toHaveLength(0);
 });
