@@ -72,6 +72,15 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
 (APK + релиз `latest`). `android-actions/setup-android@v3` в этом раннере падает на лицензиях — SDK уже
 предустановлен, лицензии принимаем вручную через `sdkmanager --licenses`.
 
+- Прогон по тегу `v*` публикует релиз версии, но **не может** деплоить Pages: среда `github-pages`
+  принимает только main. Поэтому у job `pages` стоит `if: github.ref == 'refs/heads/main'` — без него
+  релизный прогон краснел после успешных тестов и сборки APK.
+- `concurrency: pages-${{ github.ref }}` с `cancel-in-progress: true`: любой пуш в main отменяет
+  предыдущий прогон. Не пушить второй коммит, пока идёт сборка APK, иначе получите «The operation
+  was canceled» на зелёном Gradle.
+- Release-сборка не байт-в-байт детерминирована (debug — детерминирована), поэтому хеш в
+  `SHA256SUMS.txt` зеркала и релиза может отличаться. Сверяйте версию и отпечаток ключа, а не хеш.
+
 ## Версия 1.3 (рынок, штаб, наблюдение)
 - `src/logic/market.ts` — каталог рынка (`marketCatalog`, `marketBuy`, `marketSell`, `storageValue`);
   UI в `src/ui/tradePanels.tsx` (`MarketPanel`, `CommandPanel`), кнопки `geo-market` / `geo-command`.
