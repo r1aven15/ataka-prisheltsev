@@ -31,7 +31,14 @@ import {
   type HealthBar,
   type UnitModel
 } from './models';
-import { createBlobShadowTexture, createGrassTexture, createGroundTexture, createStars } from './textures';
+import {
+  createBlobShadowTexture,
+  createDownedHaloTexture,
+  createDownedMarkerTexture,
+  createGrassTexture,
+  createGroundTexture,
+  createStars
+} from './textures';
 import { LEVEL_HEIGHT, PALETTE, type Quality } from './theme';
 
 export interface BattleCallbacks {
@@ -55,6 +62,12 @@ interface UnitView {
   flinch: number;
   /** 0..1 — прогресс падения при гибели; -1 пока юнит жив. */
   death: number;
+  /** Раненый лежит без сознания: модель не убирается с карты. */
+  downed: boolean;
+  /** Плавающий крест над раненым — подсказка «подойди и подними». */
+  marker?: THREE.Sprite;
+  /** Красное пятно под телом: раненого видно на траве. */
+  halo?: THREE.Mesh;
   /** Фаза дыхания: у каждого бойца своя, чтобы отряд не «дышал» синхронно. */
   seed: number;
   /** Базовые высоты корпуса и всей фигуры — для дыхания и покачивания шага. */
@@ -64,6 +77,12 @@ interface UnitView {
 
 
 const tileTop = (tile: Tile | null): number => (tile ? 0.18 + tile.height * LEVEL_HEIGHT : 0.18);
+
+/** Текстуры креста и пятна общие: канвас на каждого раненого — лишняя память. */
+let downedMarkerTexture: THREE.Texture | null = null;
+let downedHaloTexture: THREE.Texture | null = null;
+const markerTexture = (): THREE.Texture => (downedMarkerTexture ??= createDownedMarkerTexture());
+const haloTexture = (): THREE.Texture => (downedHaloTexture ??= createDownedHaloTexture());
 
 export class BattleView {
   private engine: SceneEngine;
@@ -505,7 +524,8 @@ export class BattleView {
           hp: unit.hp,
           aim: 0,
           flinch: 0,
-          death: unit.alive ? -1 : 1,
+          death: unit.alive || unit.downed ? (unit.downed ? 0 : -1) : 1,
+          downed: Boolean(unit.downed),
           seed: unit.id.length * 1.7 + unit.x * 0.31,
           torsoY: model.torso.position.y,
           baseY: group.position.y
@@ -523,18 +543,47 @@ export class BattleView {
       view.baseY = wy;
       view.group.position.set(wx, wy, wz);
       view.bar.update(unit.hp, unit.maxHp, unit.faction);
-      // Раненый лежит без сознания: модель остаётся на карте, пока его не поднимут.
-      if (unit.downed) view.death = 1;
+      // Раненый лежит без сознания: модель падает и остаётся на карте, пока его не поднимут.
+      if (unit.downed && view.death < 0) view.death = 0;
       if (unit.alive && view.death >= 0) {
         view.death = -1;
+        this.standUp(view);
         if (view.corpse) {
           this.engine.scene.remove(view.corpse);
           view.corpse = undefined;
         }
       }
+      view.downed = Boolean(unit.downed);
+      if (unit.downed && !view.halo) {
+        const halo = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.5, 1.5),
+          new THREE.MeshBasicMaterial({ map: haloTexture(), transparent: true, depthWrite: false })
+        );
+        halo.rotation.x = -Math.PI / 2;
+        halo.position.y = 0.02;
+        halo.renderOrder = 2;
+        view.group.add(halo);
+        view.halo = halo;
+      }
+      if (view.halo) view.halo.visible = Boolean(unit.downed);
+      if (unit.downed && !view.marker) {
+        const marker = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: markerTexture(), transparent: true, depthTest: false })
+        );
+        marker.scale.setScalar(0.62);
+        marker.position.y = 0.95;
+        marker.renderOrder = 12;
+        view.group.add(marker);
+        view.marker = marker;
+      }
+      if (view.marker) view.marker.visible = Boolean(unit.downed);
       if (!unit.alive && !unit.downed && view.death < 0) view.death = 0;
       // Пока идёт падение, модель видима: труп-подложка появляется в конце анимации.
-      view.group.visible = unit.alive || unit.downed || (view.death >= 0 && view.death < 1);
+      view.group.visible = Boolean(unit.alive || unit.downed) || (view.death >= 0 && view.death < 1);
+      // Крест над раненым виден, пока клетка разведана: бойца не теряем в тумане.
+      const known = Boolean(state.visible[idx(state.map, unit.x, unit.y)] || state.explored[idx(state.map, unit.x, unit.y)]);
+      if (view.marker) view.marker.visible = Boolean(unit.downed) && known;
+      if (view.halo) view.halo.visible = Boolean(unit.downed) && known;
       if (!unit.alive && !unit.downed && view.death >= 1 && !view.corpse) {
         const corpse = new THREE.Mesh(
           new THREE.BoxGeometry(0.62, 0.1, 0.34),
@@ -613,7 +662,8 @@ export class BattleView {
       if (unit.faction === 'alien') {
         view.group.visible = unit.alive && visible[i];
       } else {
-        view.group.visible = unit.alive;
+        // Раненый боец остаётся на карте: его нужно найти и поднять аптечкой.
+        view.group.visible = Boolean(unit.alive || (unit.downed && (visible[i] || explored[i])));
       }
     }
   }
@@ -911,8 +961,46 @@ export class BattleView {
       if (view.group.visible) {
         view.group.position.y = view.baseY + (view.walk > 0 ? Math.abs(step) * 0.03 : 0);
       }
+
+      // Крест над раненым пульсирует, чтобы его было видно на фоне травы и обломков.
+      if (view.marker?.visible) {
+        const pulse = 1 + Math.sin(elapsed * 4.2 + view.seed) * 0.14;
+        view.marker.scale.setScalar(0.72 * pulse);
+        view.marker.position.y = 0.95 + Math.sin(elapsed * 2.6 + view.seed) * 0.06;
+        if (view.halo) {
+          const glow = 0.55 + Math.sin(elapsed * 4.2 + view.seed) * 0.25;
+          (view.halo.material as THREE.MeshBasicMaterial).opacity = glow;
+        }
+      }
     }
   };
+
+  /** Возвращает бойца в стойку после реанимации: убираем позу падения и прячем крест. */
+  private standUp(view: UnitView) {
+    view.death = -1;
+    view.model.group.rotation.x = 0;
+    view.model.group.position.y = 0;
+    view.model.group.scale.setScalar(1);
+    view.bar.sprite.visible = true;
+    view.shadow.visible = true;
+    if (view.marker) view.marker.visible = false;
+    if (view.halo) view.halo.visible = false;
+  }
+
+  /** Экранная точка тела бойца — для подсказок и e2e. */
+  unitScreenPoint(id: string): { x: number; y: number } | null {
+    const state = this.state;
+    const view = this.unitViews.get(id);
+    if (!state || !view) return null;
+    const rect = this.engine.renderer.domElement.getBoundingClientRect();
+    const point = new THREE.Vector3(view.group.position.x, view.group.position.y + 0.25, view.group.position.z).project(
+      this.engine.camera
+    );
+    return {
+      x: rect.left + ((point.x + 1) / 2) * rect.width,
+      y: rect.top + ((1 - point.y) / 2) * rect.height
+    };
+  }
 
   /** Луч из экранной точки: юнит под курсором или клетка рельефа. */
   pick(clientX: number, clientY: number): { unitId?: string; tile?: { x: number; y: number } } {

@@ -446,6 +446,41 @@ export function createBlobShadowTexture(): THREE.Texture {
   return tex;
 }
 
+/** Красное пятно под раненым: тело на траве иначе теряется. */
+export function createDownedHaloTexture(): THREE.Texture {
+  const size = 64;
+  const { c, ctx } = canvas(size, size);
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, 'rgba(255, 93, 93, 0.55)');
+  gradient.addColorStop(0.6, 'rgba(255, 93, 93, 0.28)');
+  gradient.addColorStop(1, 'rgba(255, 93, 93, 0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Значок раненого: зелёный крест в тёмном круге — виден поверх травы и моделей. */
+export function createDownedMarkerTexture(): THREE.Texture {
+  const size = 64;
+  const { c, ctx } = canvas(size, size);
+  ctx.clearRect(0, 0, size, size);
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(9, 20, 24, 0.82)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#5cf0d2';
+  ctx.stroke();
+  ctx.fillStyle = '#5cf0d2';
+  ctx.fillRect(size / 2 - 6, size / 2 - 18, 12, 36);
+  ctx.fillRect(size / 2 - 18, size / 2 - 6, 36, 12);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Кустик травы с прозрачностью: альфа-тест вместо полупрозрачности — без сортировки. */
 export function createGrassTexture(): THREE.Texture {
   const size = 64;
