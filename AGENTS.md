@@ -7,7 +7,7 @@
 ## Команды
 - `npm run dev` — dev-сервер на `http://localhost:12000` (0.0.0.0).
 - `npm run build` — `tsc --noEmit` + vite build в `dist/` (PWA, service worker).
-- `npm test` — типы + 92 юнит-теста (`tests/unit`).
+- `npm test` — типы + 134 юнит-теста (`tests/unit`).
 - `npm run test:e2e` — Playwright, конфиг `playwright.config.ts`, preview на 4173, скриншоты в `docs/screenshots`.
 - `npm run android:apk` — сборка debug + release APK в `dist/android/` (`app-debug.apk`, `app-release.apk`).
 
@@ -53,6 +53,20 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
 - Скриншоты e2e-тестов перезаписывают `docs/screenshots` — их стоит коммитить как доказательство прогона.
 - `dist/` в .gitignore, но `dist/android/app-debug.apk` добавлен принудительно (`git add -f`), vite build
   очищает `dist` — APK копировать после сборки.
+
+## Уроки версии 2.2
+- **`alive` значит «действует», а не «жив».** Раненый боец: `alive = false`, `downed = true`,
+  `bleedOut` (5 → 0). Всё, что фильтрует отряд, должно смотреть на `downed` отдельно: `aliveSquad()`
+  возвращает только боеспособных, `downedSquad()` — лежащих. Проверка «погиб» — `!alive && !downed`.
+- Реанимация: `reviveUnit(state, medicId, targetId)` — соседняя клетка, аптечка, 25 TU у медика;
+  поднятый боец получает 35 % HP и 0 TU, поэтому фактически пропускает ход.
+- Победа (`checkOutcome`) сама поднимает раненых с 25 % HP и ставит `medevaced = true`; стор по этому
+  флагу отправляет их в госпиталь (`Soldier.injury`, минуты). Отступление раненых не спасает.
+- Наблюдение стоит 30 % maxTU (`overwatchCost`) и включается только вручную; ИИ пришельцев
+  придерживает TU на наблюдение, иначе он тратит весь ход на шаг и никогда не прикрывается.
+- `playwright.config.ts` поднимает `npm run preview` без сборки: **перед e2e обязателен `npm run build`**,
+  иначе тестируется старый `dist` и новые `data-testid` «не находятся».
+- Бой на 100×100 с новым ИИ доходит до победы за ~30 ходов; в e2e бюджет 60 ходов и таймаут 300 с.
 
 ## Уроки версии 1.2
 - Карта боя по умолчанию 100×100 (`DEFAULT_MAP_W/H`): генерация ~200 мс, поэтому `startMission` асинхронный

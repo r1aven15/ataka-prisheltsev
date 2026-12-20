@@ -16,6 +16,19 @@ import type {
 
 const MAX_LOG = 60;
 
+/** Ходов на реанимацию: раненый боец не погибает сразу. */
+export const BLEED_OUT_TURNS = 5;
+/** Реанимация аптечкой стоит четверти хода. */
+export const REVIVE_TU = 25;
+/** Ракета: стоимость залпа и радиус взрыва. */
+export const ROCKET_TU = 38;
+export const ROCKET_RADIUS = 2;
+/**
+ * Наблюдение стоит 30% TU, а не полный выстрел: его хватает даже после движения,
+ * иначе «половина хода» уходила на перемещение без возможности прикрыть сектор.
+ */
+export const overwatchCost = (unit: BattleUnit): number => Math.max(8, Math.round(unit.maxTu * 0.3));
+
 function log(state: BattleState, text: string) {
   state.log.unshift(text);
   if (state.log.length > MAX_LOG) state.log.pop();
@@ -40,6 +53,8 @@ export function createBattle(options: BattleOptions): BattleState {
     const mags = soldier.items.find((it) => it.itemId === 'magazine')?.count ?? 0;
     const grenades = soldier.items.find((it) => it.itemId === 'grenade')?.count ?? 0;
     const medkits = soldier.items.find((it) => it.itemId === 'medkit')?.count ?? 0;
+    // Тяжёлому оружию ракетница положена по штату, остальным — только из рюкзака.
+    const rockets = (weapon.id === 'heavy' ? 2 : 0) + (soldier.items.find((it) => it.itemId === 'rocket')?.count ?? 0);
     units.push({
       id: soldier.id,
       name: soldier.name,
@@ -61,6 +76,7 @@ export function createBattle(options: BattleOptions): BattleState {
       ammoReserve: mags * weapon.ammo,
       grenades,
       medkits,
+      rockets,
       stance: 'stand',
       alive: true,
       kills: 0,
@@ -278,13 +294,20 @@ export function collectPickups(state: BattleState, unit: BattleUnit, walked: { x
 function reactionFire(state: BattleState, mover: BattleUnit): boolean {
   if (mover.faction !== 'xcom') return false;
   for (const alien of aliveAliens(state)) {
-    if (alien.tu < registry.weapon(alien.weaponId).tuSnap) continue;
+    // Реагирует только тот, кто потратил TU на наблюдение: иначе отряд расстреливали на подходе.
+    if (!alien.overwatch) continue;
+    const weapon = registry.weapon(alien.weaponId);
+    if (alien.tu < weapon.tuSnap || alien.ammo <= 0) {
+      alien.overwatch = false;
+      continue;
+    }
     if (!canSee(state, alien.id, mover.id)) continue;
     if (!hasLineOfSight(state.map, alien, mover)) continue;
     const chance = Math.min(70, Math.max(15, alien.reaction * 0.8 + 10));
     const rng = makeRng(state.seed + state.turn * 131 + alien.x * 17 + alien.y * 31 + mover.x * 7 + mover.y * 11);
     if (!rng.chance(chance)) continue;
     shoot(state, alien.id, mover.id, 'snap', true);
+    if (alien.tu < weapon.tuSnap) alien.overwatch = false;
     return true;
   }
   return false;
@@ -300,14 +323,16 @@ export function hasContact(state: BattleState): boolean {
   return false;
 }
 
-/** Боец встаёт в наблюдение: стреляет по пришельцам в их ход. Нужен запас TU на выстрел. */
+/** Боец встаёт в наблюдение: стреляет по пришельцам в их ход. */
 export function setOverwatch(state: BattleState, unitId: string): boolean {
   const unit = state.units.find((u) => u.id === unitId);
   if (!unit || !unit.alive || unit.faction !== 'xcom') return false;
-  const weapon = registry.weapon(unit.weaponId);
-  if (unit.tu < weapon.tuSnap || unit.ammo <= 0) return false;
+  if (unit.ammo <= 0) return false;
+  const cost = overwatchCost(unit);
+  if (unit.tu < cost) return false;
+  unit.tu -= cost;
   unit.overwatch = true;
-  log(state, `${unit.name}: наблюдение — огонь по движущимся пришельцам.`);
+  log(state, `${unit.name}: наблюдение (-${cost} TU) — огонь по движущимся пришельцам.`);
   return true;
 }
 
@@ -336,6 +361,23 @@ export function canShoot(state: BattleState, shooterId: string, targetId: string
   if (shooter.tu < cost || shooter.ammo <= 0) return false;
   if (distance(shooter.x, shooter.y, target.x, target.y) > weapon.range) return false;
   return hasLineOfSight(state.map, shooter, target);
+}
+
+/** Смертельный урон: бойцы отряда сначала падают без сознания и ждут реанимации. */
+export function applyLethal(state: BattleState, target: BattleUnit, cause: string): 'down' | 'dead' {
+  target.hp = 0;
+  if (target.faction === 'xcom' && !target.downed) {
+    target.downed = true;
+    target.alive = false;
+    target.bleedOut = BLEED_OUT_TURNS;
+    state.events.push({ type: 'down', id: target.id, x: target.x, y: target.y });
+    log(state, `${target.name} ${cause}: без сознания. На реанимацию ${BLEED_OUT_TURNS} ходов.`);
+    return 'down';
+  }
+  target.alive = false;
+  state.events.push({ type: 'death', id: target.id, x: target.x, y: target.y, faction: target.faction });
+  log(state, `${target.name} уничтожен${target.faction === 'alien' ? ' — угроза снята' : '. Потеря в отряде'}.`);
+  return 'dead';
 }
 
 export function shoot(
@@ -371,12 +413,9 @@ export function shoot(
     target.hp -= damage;
     shooter.hits += 1;
     if (target.hp <= 0) {
-      target.hp = 0;
-      target.alive = false;
-      killed = true;
-      shooter.kills += 1;
-      state.events.push({ type: 'death', id: target.id, x: target.x, y: target.y, faction: target.faction });
-      log(state, `${target.name} уничтожен${target.faction === 'alien' ? ' — угроза снята' : '. Потеря в отряде'}.`);
+      const result = applyLethal(state, target, 'под огнём');
+      killed = result === 'dead';
+      if (target.faction === 'alien') shooter.kills += 1;
     }
   }
 
@@ -449,12 +488,7 @@ export function throwGrenade(state: BattleState, unitId: string, x: number, y: n
     const dmg = Math.max(4, Math.round(46 * (1 - d / (radius + 1)) * (1 - Math.min(70, other.armor) / 100)));
     other.hp -= dmg;
     total += dmg;
-    if (other.hp <= 0) {
-      other.hp = 0;
-      other.alive = false;
-      state.events.push({ type: 'death', id: other.id, x: other.x, y: other.y, faction: other.faction });
-      log(state, `${other.name} уничтожен взрывом.`);
-    }
+    if (other.hp <= 0) applyLethal(state, other, 'под взрывом');
   }
 
   for (let dy = -radius; dy <= radius; dy++) {
@@ -488,9 +522,139 @@ export function throwGrenade(state: BattleState, unitId: string, x: number, y: n
   return { ok: true, damage: total, radius };
 }
 
+export const downedSquad = (state: BattleState): BattleUnit[] =>
+  state.units.filter((u) => u.faction === 'xcom' && u.downed);
+
+export interface ReviveResult {
+  ok: boolean;
+  reason?: string;
+}
+
+/** Можно ли поднять раненого: медик рядом, с аптечкой и запасом TU. */
+export function canRevive(state: BattleState, medicId: string, targetId: string): boolean {
+  const medic = state.units.find((u) => u.id === medicId);
+  const target = state.units.find((u) => u.id === targetId);
+  if (!medic || !medic.alive || medic.faction !== 'xcom' || !target || !target.downed) return false;
+  if (Math.max(Math.abs(medic.x - target.x), Math.abs(medic.y - target.y)) > 1) return false;
+  return medic.medkits > 0 && medic.tu >= REVIVE_TU;
+}
+
+/**
+ * Реанимация раненого: аптечка возвращает бойца в сознание с малой долей HP,
+ * но действовать он сможет только со следующего хода (TU = 0).
+ */
+export function reviveUnit(state: BattleState, medicId: string, targetId: string): ReviveResult {
+  const medic = state.units.find((u) => u.id === medicId);
+  const target = state.units.find((u) => u.id === targetId);
+  if (!medic || !medic.alive || medic.faction !== 'xcom') return { ok: false, reason: 'Нет бойца для реанимации' };
+  if (!target || !target.downed) return { ok: false, reason: 'Раненый не найден' };
+  if (Math.max(Math.abs(medic.x - target.x), Math.abs(medic.y - target.y)) > 1) {
+    return { ok: false, reason: 'Подойдите к раненому вплотную' };
+  }
+  if (medic.medkits <= 0) return { ok: false, reason: 'Нужна аптечка' };
+  if (medic.tu < REVIVE_TU) return { ok: false, reason: 'Не хватает очков действия' };
+
+  medic.medkits -= 1;
+  medic.tu -= REVIVE_TU;
+  target.downed = false;
+  target.alive = true;
+  target.bleedOut = 0;
+  target.hp = Math.max(1, Math.round(target.maxHp * 0.35));
+  target.tu = 0;
+  target.energy = Math.max(0, target.energy - 25);
+  target.morale = Math.max(30, target.morale - 10);
+  state.events.push({ type: 'revive', x: target.x, y: target.y });
+  log(state, `${medic.name} реанимирует ${target.name}: ${target.hp}/${target.maxHp} HP, аптечек ${medic.medkits}.`);
+  computeVisibility(state);
+  checkOutcome(state);
+  return { ok: true };
+}
+
+export interface RocketResult {
+  ok: boolean;
+  damage: number;
+  radius: number;
+  reason?: string;
+}
+
+/** Залп из ракетницы: урон по площади, разрушение укрытий и очаг огня. */
+export function fireRocket(state: BattleState, unitId: string, x: number, y: number): RocketResult {
+  const unit = state.units.find((u) => u.id === unitId);
+  const empty: RocketResult = { ok: false, damage: 0, radius: ROCKET_RADIUS };
+  if (!unit || !unit.alive || unit.faction !== 'xcom') return { ...empty, reason: 'Нет стрелка' };
+  if ((unit.rockets ?? 0) <= 0) return { ...empty, reason: 'Ракеты закончились' };
+  if (unit.tu < ROCKET_TU) return { ...empty, reason: 'Не хватает очков действия' };
+  const weapon = registry.weapon('rocket');
+  if (distance(unit.x, unit.y, x, y) > weapon.range) return { ...empty, reason: 'Цель слишком далеко' };
+  if (!hasLineOfSight(state.map, unit, { x, y })) return { ...empty, reason: 'Нет прямой видимости' };
+
+  unit.rockets = (unit.rockets ?? 0) - 1;
+  unit.tu -= ROCKET_TU;
+  unit.shots += 1;
+  state.events.push({ type: 'explosion', x, y, radius: ROCKET_RADIUS });
+  state.events.push({
+    type: 'shot',
+    from: { x: unit.x, y: unit.y },
+    to: { x, y },
+    hit: true,
+    faction: 'xcom'
+  });
+
+  let total = 0;
+  for (const other of state.units) {
+    if (!other.alive) continue;
+    const d = distance(other.x, other.y, x, y);
+    if (d > ROCKET_RADIUS) continue;
+    const raw = weapon.damage * (1 - d / (ROCKET_RADIUS + 1));
+    const dmg = Math.max(6, Math.round(raw * (1 - Math.min(70, other.armor) / 100)));
+    other.hp -= dmg;
+    total += dmg;
+    if (other.hp <= 0) applyLethal(state, other, 'под ракетой');
+  }
+
+  for (let dy = -ROCKET_RADIUS; dy <= ROCKET_RADIUS; dy++) {
+    for (let dx = -ROCKET_RADIUS; dx <= ROCKET_RADIUS; dx++) {
+      const tile = tileAt(state.map, x + dx, y + dy);
+      if (!tile || !tile.object) continue;
+      if (tile.objHp > 0) {
+        tile.objHp -= 55;
+        if (tile.objHp <= 0) {
+          tile.object = null;
+          tile.objHp = 0;
+          tile.cover = 0;
+        }
+      }
+    }
+  }
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const tile = tileAt(state.map, x + dx, y + dy);
+      if (tile && (tile.ground === 'grass' || tile.ground === 'dirt')) state.fires.push({ x: x + dx, y: y + dy, turns: 2 });
+    }
+  }
+
+  log(state, `${unit.name}: ракета по (${x}, ${y}) — урон ${total}, ракет осталось ${unit.rockets}.`);
+  computeVisibility(state);
+  checkOutcome(state);
+  return { ok: true, damage: total, radius: ROCKET_RADIUS };
+}
+
 export function checkOutcome(state: BattleState): boolean {
   if (state.outcome !== 'ongoing') return true;
   if (aliveAliens(state).length === 0) {
+    // Раненых выносят: победа в миссии означает эвакуацию, а не смерть на поле.
+    const downed = state.units.filter((u) => u.faction === 'xcom' && u.downed);
+    for (const unit of downed) {
+      unit.downed = false;
+      unit.alive = true;
+      unit.bleedOut = 0;
+      unit.hp = Math.max(1, Math.round(unit.maxHp * 0.25));
+      unit.tu = 0;
+      unit.medevaced = true;
+    }
+    if (downed.length) {
+      log(state, `Раненых эвакуировали: ${downed.map((u) => u.name).join(', ')}. Живы, но в госпиталь.`);
+    }
     state.outcome = 'win';
     log(state, 'Все пришельцы уничтожены. Операция завершена успешно.');
     return true;
@@ -509,7 +673,17 @@ function bestTargetFor(state: BattleState, alien: BattleUnit): BattleUnit | null
   return visible.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
 }
 
-function alienAct(state: BattleState, alien: BattleUnit) {
+/** Пришелец занимает позицию для наблюдения, если после действий остались TU. */
+function maybeOverwatch(state: BattleState, alien: BattleUnit, firedThisTurn: boolean) {
+  if (!alien.alive || alien.overwatch || firedThisTurn) return;
+  const cost = overwatchCost(alien);
+  if (alien.tu < cost || alien.ammo <= 0) return;
+  alien.tu -= cost;
+  alien.overwatch = true;
+  log(state, `${alien.name}: затаился в наблюдении.`);
+}
+
+function alienActCore(state: BattleState, alien: BattleUnit) {
   const weapon = registry.weapon(alien.weaponId);
   // Пришельцы меняют магазин бесплатно, иначе к концу боя они просто перестают стрелять.
   if (alien.ammo <= 0 && alien.ammoReserve > 0) {
@@ -554,7 +728,9 @@ function alienAct(state: BattleState, alien: BattleUnit) {
 
   const goal = alien.lastKnown ?? nearestKnownTarget(state, alien);
   if (goal) {
-    const reach = reachable(state.map, alien, alien.tu);
+    // Часть TU придерживаем на наблюдение: иначе пришелец тратит весь ход на шаг и не прикрывает сектор.
+    const budget = Math.max(0, alien.tu - overwatchCost(alien));
+    const reach = reachable(state.map, alien, budget);
     let path = pathTo(state.map, reach, goal);
     if (path.length < 2) {
       // Цель дальше, чем хватает TU: идём к ближайшей к ней достижимой клетке.
@@ -581,6 +757,12 @@ function alienAct(state: BattleState, alien: BattleUnit) {
   }
 
   patrolStep(state, alien);
+}
+
+function alienAct(state: BattleState, alien: BattleUnit) {
+  const shotsBefore = alien.shots;
+  alienActCore(state, alien);
+  maybeOverwatch(state, alien, alien.shots > shotsBefore);
 }
 
 /**
@@ -705,12 +887,9 @@ export function beginAlienTurn(state: BattleState): void {
   state.events = [];
   state.alienCursor = 0;
   log(state, `Ход ${state.turn}: пришельцы действуют.`);
-  for (const alien of aliveAliens(state)) alien.tu = alien.maxTu;
-
-  // Бойцы, сохранившие очки действий, автоматически встают в наблюдение.
-  for (const soldier of aliveSquad(state)) {
-    const weapon = registry.weapon(soldier.weaponId);
-    if (soldier.tu >= weapon.tuSnap && soldier.ammo > 0) soldier.overwatch = true;
+  for (const alien of aliveAliens(state)) {
+    alien.tu = alien.maxTu;
+    alien.overwatch = false;
   }
   state.contact = hasContact(state);
 }
@@ -739,6 +918,19 @@ export function finishAlienTurn(state: BattleState): void {
 
   state.turn += 1;
 
+  // Отсчёт реанимации: каждый новый ход игрока приближает бессознательного к смерти.
+  for (const unit of state.units) {
+    if (unit.faction !== 'xcom' || unit.alive || !unit.downed) continue;
+    unit.bleedOut = (unit.bleedOut ?? 1) - 1;
+    if (unit.bleedOut <= 0) {
+      unit.downed = false;
+      unit.bleedOut = 0;
+      log(state, `${unit.name}: реанимацию не успели — боец погиб.`);
+    } else {
+      log(state, `${unit.name}: без сознания, до смерти ${unit.bleedOut} ход(а). Нужна аптечка рядом.`);
+    }
+  }
+
   for (const unit of aliveSquad(state)) {
     unit.tu = unit.maxTu;
     unit.energy = Math.min(unit.maxEnergy, unit.energy + 25);
@@ -754,12 +946,7 @@ export function finishAlienTurn(state: BattleState): void {
     for (const unit of state.units) {
       if (!unit.alive || unit.x !== fire.x || unit.y !== fire.y) continue;
       unit.hp -= 8;
-      if (unit.hp <= 0) {
-        unit.hp = 0;
-        unit.alive = false;
-        state.events.push({ type: 'death', id: unit.id, x: unit.x, y: unit.y, faction: unit.faction });
-        log(state, `${unit.name} погиб в огне.`);
-      }
+      if (unit.hp <= 0) applyLethal(state, unit, 'в огне');
     }
   }
 

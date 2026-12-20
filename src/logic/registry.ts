@@ -23,6 +23,8 @@ export interface Weapon {
   desc: string;
   /** Оружие пришельцев: в арсенале базы не продаётся и не выдаётся бойцам. */
   alien?: boolean;
+  /** Радиус взрыва в клетках: залп бьёт по площади (ракетница, гранатомёт). */
+  explosive?: number;
 }
 
 export interface Armor {

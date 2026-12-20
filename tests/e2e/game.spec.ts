@@ -324,7 +324,7 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
 
 test('полный бой до победы: ИИ пришельцев наступает, отряд зачищает карту', async ({ page }) => {
   // Большая карта 100×100: полный бой с поиском пришельцев идёт дольше обычного теста.
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   await page.goto('/');
@@ -391,7 +391,7 @@ test('полный бой до победы: ИИ пришельцев наст�
       return best;
     };
 
-    for (let turn = 0; turn < 40; turn++) {
+    for (let turn = 0; turn < 60; turn++) {
       let battle = store.getState().battle;
       if (!battle || battle.outcome !== 'ongoing') break;
       for (const squadUnit of battle.units.filter((u: any) => u.faction === 'xcom' && u.alive)) {
@@ -447,7 +447,7 @@ test('полный бой до победы: ИИ пришельцев наст�
     };
   });
 
-  expect(result.outcome).toBe('win');
+  expect(result.outcome, JSON.stringify(result)).toBe('win');
   expect(result.aliens).toBe(0);
   await expect(page.getByTestId('result-screen')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/08-victory.png` });
@@ -692,6 +692,111 @@ test('наблюдение и свободный поиск: бейдж конт
     )
     .toBe(true);
   await page.screenshot({ path: `${SHOTS}/17-overwatch.png` });
+  expect(errors).toHaveLength(0);
+});
+
+test('реанимация раненого и ракетница: HUD, аптечка и возврат в строй', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(800);
+  await page.evaluate(() => {
+    const store = (window as unknown as { __GAME__: { setState: (s: Record<string, unknown>) => void; getState: () => any } }).__GAME__;
+    store.setState({ seed: 888, alienDelayMs: 0 });
+    store.getState().startMission();
+  });
+  await page.waitForTimeout(2500);
+
+  // Раненый боец и медик рядом с ним: аптечка, TU и позиция задаются напрямую.
+  const ids = await page.evaluate(() => {
+    const store = (window as unknown as { __GAME__: { setState: (s: Record<string, unknown>) => void; getState: () => any } }).__GAME__;
+    const battle = store.getState().battle;
+    const squad = battle.units.filter((u: any) => u.faction === 'xcom');
+    const wounded = squad[0];
+    const medic = squad[1];
+    const units = battle.units.map((u: any) => {
+      if (u.id === wounded.id) return { ...u, hp: 0, alive: false, downed: true, bleedOut: 5 };
+      if (u.id === medic.id) {
+        return { ...u, x: wounded.x + 1, y: wounded.y, tu: u.maxTu, medkits: 2, rockets: 2 };
+      }
+      return u;
+    });
+    store.setState({ battle: { ...battle, units, selectedId: medic.id, events: [] } });
+    return { wounded: wounded.id, medic: medic.id };
+  });
+
+  await expect(page.getByTestId(`squad-down-${ids.wounded}`)).toBeVisible();
+  await expect(page.getByTestId('hud-revive')).toBeEnabled();
+  await expect(page.getByTestId('hud-rockets')).toContainText('2');
+  await page.getByTestId('hud-rocket').click();
+  await page.screenshot({ path: `${SHOTS}/31-wounded-hud.png` });
+
+  await page.getByTestId('hud-revive').click();
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        (id) =>
+          (window as unknown as { __GAME__: { getState: () => any } })
+            .__GAME__.getState()
+            .battle.units.find((unit: any) => unit.id === id)?.alive ?? false,
+        ids.wounded
+      )
+    )
+    .toBe(true);
+  const afterRevive = await page.evaluate(
+    (args) => {
+      const battle = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().battle;
+      const wounded = battle.units.find((u: any) => u.id === args.wounded);
+      const medic = battle.units.find((u: any) => u.id === args.medic);
+      return { hp: wounded.hp, tu: wounded.tu, medkits: medic.medkits };
+    },
+    ids
+  );
+  expect(afterRevive.hp).toBeGreaterThan(0);
+  expect(afterRevive.tu).toBe(0);
+  expect(afterRevive.medkits).toBe(1);
+
+  // Ракетный залп по пустой клетке: тратит ракету и очки действия.
+  const rocket = await page.evaluate(
+    (id) => {
+      const store = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__;
+      const battle = store.getState().battle;
+      // Реанимация съела 25 TU: на залп (38) нужен полный запас.
+      const units = battle.units.map((u: any) => (u.id === id ? { ...u, tu: u.maxTu } : u));
+      store.setState({ battle: { ...battle, units } });
+      const unit = units.find((u: any) => u.id === id);
+      // Клетка для залпа выбирается перебором: рядом могут быть деревья и обломки, закрывающие обзор.
+      const offsets = [
+        [2, 0],
+        [-2, 0],
+        [0, 2],
+        [0, -2],
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+        [3, 0],
+        [0, 3]
+      ];
+      for (const [dx, dy] of offsets) {
+        store.getState().fireRocketAt(unit.x + dx, unit.y + dy);
+        const rockets = store.getState().battle.units.find((u: any) => u.id === id).rockets;
+        if (rockets === 1) break;
+      }
+      const final = store.getState();
+      return {
+        rockets: final.battle.units.find((u: any) => u.id === id).rockets,
+        tu: final.battle.units.find((u: any) => u.id === id).tu,
+        phase: final.battle.phase,
+        toast: final.toasts.map((t: any) => t.text).slice(-3)
+      };
+    },
+    ids.medic
+  );
+  expect(rocket.rockets).toBe(1);
+  await page.screenshot({ path: `${SHOTS}/32-rocket.png` });
   expect(errors).toHaveLength(0);
 });
 

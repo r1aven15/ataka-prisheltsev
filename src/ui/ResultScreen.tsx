@@ -24,12 +24,16 @@ export function ResultScreen() {
           <Stat label="Потери отряда" value={report.losses} />
           <Stat label="Ходов в бою" value={report.turns} />
           <Stat label="Трофеи" value={`$${report.salvage}`} accent />
+          <Stat label="В госпитале" value={report.wounded?.length ?? 0} />
         </div>
 
         <p className="mt-2 text-[11px] leading-snug text-ufo-dim">
           {win
             ? 'Обломки изучены, техника пришельцев отправлена в лабораторию. Бойцы получили опыт, база — финансирование.'
             : 'Отряд потерян. Совет обороны требует ускорить исследования и усилить броню.'}
+          {report.wounded?.length
+            ? ` Раненые (${report.wounded.length}) выписаны в госпиталь на двое суток.`
+            : ''}
         </p>
 
         <div className="mt-3 flex gap-2">

@@ -2,6 +2,7 @@
 import { makeRng } from './rng';
 import { registry } from './registry';
 import { autoEquip } from './loadout';
+import { applyPromotion } from './ranks';
 import type { BattleReport, Country, GeoState, ResearchNode, Soldier, UfoContact } from './types';
 
 const NAMES: { name: string; female?: boolean }[] = [
@@ -19,7 +20,6 @@ const NAMES: { name: string; female?: boolean }[] = [
   { name: 'Никитина А.', female: true }
 ];
 
-const RANKS = ['рядовой', 'ефрейтор', 'сержант', 'лейтенант', 'капитан'];
 
 /** Страны-спонсоры: платят каждый день, дают задания и следят за паникой. */
 export const COUNTRY_SEEDS: Omit<Country, 'missions' | 'saved'>[] = [
@@ -86,6 +86,8 @@ export function randomSoldier(seed: number, index: number, completed: string[] =
     id: `s-${index + 1}`,
     name: person.name,
     rank: 'рядовой',
+    rankId: 'private',
+    injury: 0,
     stats: {
       hp: 32 + rng.int(12),
       tu: 58 + rng.int(10),
@@ -200,6 +202,13 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
   const before = Math.floor(next.time / 1440);
   next.time += minutes;
   const after = Math.floor(next.time / 1440);
+
+  // Госпиталь: раненые возвращаются в строй, когда истекает срок лечения.
+  for (const soldier of next.soldiers) {
+    if (!soldier.injury || soldier.injury <= 0) continue;
+    soldier.injury = Math.max(0, soldier.injury - minutes);
+    if (soldier.injury === 0) next.log.unshift(`${soldier.name} выписан из госпиталя и снова готов к вылетам.`);
+  }
 
   // Финансирование раз в сутки: страны платят по-разному, паника уменьшает взнос.
   if (after > before) {
@@ -508,18 +517,21 @@ export function updateSoldier(geo: GeoState, soldier: Soldier): GeoState {
   return { ...geo, soldiers: geo.soldiers.map((s) => (s.id === soldier.id ? soldier : s)) };
 }
 
+/** Сколько минут боец лечится после эвакуации раненым: двое суток. */
+export const INJURY_MINUTES = 2880;
+
 export function applyBattleReport(geo: GeoState, report: BattleReport, battleKills: Record<string, number>): GeoState {
+  const wounded = new Set(report.wounded ?? []);
   const soldiers = geo.soldiers.map((s) => {
     const kills = battleKills[s.id] ?? 0;
     const missions = s.missions + 1;
-    const rankIndex = Math.min(RANKS.length - 1, Math.floor((s.kills + kills) / 3));
-    return {
+    const promoted = applyPromotion({
       ...s,
       missions,
       kills: s.kills + kills,
-      rank: RANKS[rankIndex],
       stats: { ...s.stats, aim: Math.min(95, s.stats.aim + (report.outcome === 'win' ? 1 : 0)) }
-    };
+    });
+    return wounded.has(s.id) ? { ...promoted, injury: Math.max(promoted.injury ?? 0, INJURY_MINUTES) } : promoted;
   });
 
   const storage = { ...geo.storage };
@@ -574,7 +586,7 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
   };
 }
 
-/** Готовит отряд для боя: только живые, максимум четыре бойца. */
+/** Готовит отряд для боя: живые и не в госпитале, максимум четыре бойца. */
 export function squadForMission(geo: GeoState): Soldier[] {
-  return geo.soldiers.filter((s) => s.alive).slice(0, 4);
+  return geo.soldiers.filter((s) => s.alive && !(s.injury && s.injury > 0)).slice(0, 4);
 }

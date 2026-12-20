@@ -11,6 +11,8 @@ export type SfxName =
   | 'heal'
   | 'pickup'
   | 'death'
+  | 'down'
+  | 'revive'
   | 'ui';
 
 const STORAGE_KEY = 'ataka.sfx';
@@ -102,6 +104,15 @@ class SfxEngine {
         break;
       case 'death':
         this.tone(now, 320, 70, 0.32, 'sawtooth', 0.22);
+        break;
+      case 'down':
+        this.burst(now, 0.22, 380, 0.6);
+        this.tone(now, 140, 60, 0.3, 'triangle', 0.28);
+        this.tone(now + 0.28, 120, 90, 0.16, 'sine', 0.18);
+        break;
+      case 'revive':
+        this.tone(now, 300, 520, 0.16, 'sine', 0.22);
+        this.tone(now + 0.14, 520, 780, 0.2, 'sine', 0.2);
         break;
       case 'ui':
         this.tone(now, 720, 720, 0.03, 'square', 0.08);

@@ -16,6 +16,8 @@ import {
   reload as reloadLogic,
   selectUnit as selectUnitLogic,
   setOverwatch,
+  fireRocket,
+  reviveUnit as reviveLogic,
   shoot,
   throwGrenade,
   toggleStance,
@@ -100,6 +102,11 @@ interface GameStore {
   moveTo: (x: number, y: number) => void;
   shootAt: (targetId: string, mode: 'snap' | 'aimed') => void;
   throwGrenadeAt: (x: number, y: number) => void;
+  fireRocketAt: (x: number, y: number) => void;
+  /** Реанимация раненого аптечкой: цель — соседняя клетка. */
+  reviveAt: (targetId: string) => void;
+  /** Реанимация ближайшего раненого в радиусе шага. */
+  reviveNearest: () => void;
   endTurn: () => Promise<void>;
   reloadWeapon: () => void;
   useMedkit: () => void;
@@ -353,7 +360,7 @@ export const useGame = create<GameStore>((set, get) => ({
     const { geo } = get();
     const squad = squadForMission(geo);
     if (!squad.length) {
-      get().pushToast('Нет бойцов для вылета.', 'warn');
+      get().pushToast('Нет бойцов для вылета: все в госпитале или выбыли.', 'warn');
       return;
     }
     const country = countryId ? geo.countries.find((c) => c.id === countryId) : undefined;
@@ -402,7 +409,8 @@ export const useGame = create<GameStore>((set, get) => ({
     if (!battle || !battle.selectedId || battle.phase !== 'player') return;
     const occupant = unitAt(battle, x, y);
     if (occupant && occupant.faction === 'alien' && battle.visible[battle.map.w * y + x]) {
-      get().shootAt(occupant.id, 'snap');
+      // Клик по пришельцу в режиме движения больше не стреляет: сначала выберите «Огонь».
+      get().pushToast('Клетка занята пришельцем: выберите «Огонь» или «Прицел».', 'warn');
       return;
     }
     const path = pathFor(battle, battle.selectedId, { x, y });
@@ -446,6 +454,50 @@ export const useGame = create<GameStore>((set, get) => ({
     set({ battle: { ...battle } });
     get().pushToast(`Взрыв: суммарный урон ${result.damage}.`, 'good');
     if (battle.outcome !== 'ongoing') get().finishBattle();
+  },
+
+  fireRocketAt: (x, y) => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
+    const result = fireRocket(battle, battle.selectedId, x, y);
+    if (!result.ok) {
+      get().pushToast(result.reason ?? 'Ракета недоступна.', 'warn');
+      return;
+    }
+    battle.contact = hasContact(battle);
+    ensureSelection(battle);
+    set({ battle: { ...battle } });
+    get().pushToast(`Ракета: урон ${result.damage} по площади ${result.radius}.`, 'good');
+    if (battle.outcome !== 'ongoing') get().finishBattle();
+  },
+
+  reviveAt: (targetId) => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
+    const result = reviveLogic(battle, battle.selectedId, targetId);
+    if (!result.ok) {
+      get().pushToast(result.reason ?? 'Реанимация недоступна.', 'warn');
+      return;
+    }
+    battle.contact = hasContact(battle);
+    set({ battle: { ...battle } });
+    get().pushToast('Раненый в строю: действовать сможет со следующего хода.', 'good');
+    if (battle.outcome !== 'ongoing') get().finishBattle();
+  },
+
+  reviveNearest: () => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId) return;
+    const medic = battle.units.find((u) => u.id === battle.selectedId);
+    if (!medic) return;
+    const target = battle.units.find(
+      (u) => u.faction === 'xcom' && u.downed && Math.max(Math.abs(u.x - medic.x), Math.abs(u.y - medic.y)) <= 1
+    );
+    if (!target) {
+      get().pushToast('Рядом нет раненого: подойдите к нему вплотную.', 'warn');
+      return;
+    }
+    get().reviveAt(target.id);
   },
 
   /** Ход пришельцев идёт по шагам с паузой: игрок видит, что происходит. */
@@ -581,6 +633,8 @@ export const useGame = create<GameStore>((set, get) => ({
       if (unit.faction === 'xcom') killMap[unit.id] = unit.kills;
     }
 
+    const wounded = battle.units.filter((u) => u.faction === 'xcom' && u.medevaced).map((u) => u.id);
+    report.wounded = wounded;
     const deadIds = new Set(battle.units.filter((u) => u.faction === 'xcom' && !u.alive).map((u) => u.id));
     const nextGeo: GeoState = {
       ...applyBattleReport(geo, report, killMap),
