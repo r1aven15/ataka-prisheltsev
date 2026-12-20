@@ -41,6 +41,9 @@ jobs:
     name: Публикация PWA на GitHub Pages
     # Ждём сборку APK: зеркало должно отдавать тот же файл, что и релиз.
     needs: [test, android]
+    # Тег не может деплоить в github-pages (правило защиты среды), поэтому зеркало обновляем
+    # только с main: иначе прогон по тегу падает красным крестом после успешных тестов и APK.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
