@@ -212,8 +212,10 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     await page.getByTestId('menu-new-game').click();
     await page.waitForTimeout(1200);
     await page.getByTestId('geo-start-mission').click();
-    // Баннер хода живёт полторы секунды: ждём его сразу после загрузки карты.
-    await expect(page.getByTestId('turn-banner')).toContainText(/ход/i);
+    // Баннер хода живёт полторы секунды и на медленном раннере успевает исчезнуть до проверки,
+    // поэтому ждём постоянные индикаторы боя, а не всплывающий баннер.
+    await expect(page.getByTestId('battle-stage')).toBeVisible();
+    await expect(page.getByText(/ваш ход/i).first()).toBeVisible();
     await page.waitForTimeout(600);
 
     const camBefore = await page.evaluate(() => {
