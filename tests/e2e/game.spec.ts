@@ -104,6 +104,7 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
       const battle = store.getState().battle;
       const unit = battle.units.find((u: any) => u.id === battle.selectedId);
       const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+      const stage = document.querySelector('[data-testid="battle-stage"]')?.getBoundingClientRect();
       const list: { x: number; y: number; screen: { x: number; y: number } }[] = [];
       for (const [dx, dy] of [
         [1, 0],
@@ -123,8 +124,10 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
         // Ровная клетка без объектов: проекция её центра совпадает с лучом пика.
         if (!tile || tile.object || tile.height !== 0) continue;
         const screen = view.tileToScreen(x, y);
-        // Не кликаем под HUD, мини-картой и шапкой.
-        if (screen.y < 44 || screen.y > 250 || screen.x > 780) continue;
+        // Не кликаем под шапкой, мини-картой и нижней панелью: границы считаем от сцены.
+        if (!stage) continue;
+        if (screen.y < stage.top + 56 || screen.y > stage.bottom - 40) continue;
+        if (screen.x > stage.right - 180) continue;
         // Луч должен попадать именно в эту клетку: иначе тап уйдёт в дерево перед ней.
         const hit = view.pick(screen.x, screen.y);
         if (!hit.tile || hit.tile.x !== x || hit.tile.y !== y || hit.unitId) continue;
@@ -683,5 +686,43 @@ test('наблюдение и свободный поиск: бейдж конт
     )
     .toBe(true);
   await page.screenshot({ path: `${SHOTS}/17-overwatch.png` });
+  expect(errors).toHaveLength(0);
+});
+
+test('графика: бюджет draw calls и качество моделей в тактической сцене', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+  });
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(800);
+  await page.evaluate(() => {
+    const store = (window as unknown as { __GAME__: { setState: (s: Record<string, unknown>) => void; getState: () => any } }).__GAME__;
+    store.setState({ seed: 4242, alienDelayMs: 0 });
+    store.getState().startMission();
+  });
+  await expect(page.getByTestId('battle-stage')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(2500);
+
+  const stats = await page.evaluate(
+    () => (window as unknown as { __BATTLE__?: { stats: () => { calls: number; triangles: number; fps: number } } }).__BATTLE__?.stats() ?? null
+  );
+  expect(stats).not.toBeNull();
+  // Бюджет из спецификации: 120 вызовов на кадр вместе с постобработкой.
+  expect(stats!.calls).toBeGreaterThan(0);
+  expect(stats!.calls).toBeLessThanOrEqual(120);
+  expect(stats!.triangles).toBeLessThan(600_000);
+
+  // Модели юнитов собраны из слитых мешей: не больше 16 мешей на фигуру.
+  const detail = await page.evaluate(
+    () => (window as unknown as { __BATTLE__: { unitMeshCount: () => { meshes: number; units: number } } }).__BATTLE__.unitMeshCount()
+  );
+  expect(detail.units).toBeGreaterThan(0);
+  expect(detail.meshes / detail.units).toBeLessThanOrEqual(16);
+
+  await page.screenshot({ path: `${SHOTS}/28-graphics-battle.png` });
   expect(errors).toHaveLength(0);
 });

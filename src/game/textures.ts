@@ -238,7 +238,7 @@ export function createStars(count = 1800, radius = 60): THREE.Points {
 
 /** Текстура поверхности: трава, грунт, дорога, металл, пол НЛО. */
 export function createGroundTexture(kind: 'grass' | 'dirt' | 'road' | 'floor' | 'metal'): THREE.Texture {
-  const size = 128;
+  const size = 256;
   const { c, ctx } = canvas(size, size);
   const rng = makeRng(kind.length * 977 + 13);
 
@@ -247,83 +247,158 @@ export function createGroundTexture(kind: 'grass' | 'dirt' | 'road' | 'floor' | 
     ctx.fillRect(0, 0, size, size);
   };
 
+  /** Пятна произвольного размера: неровности грунта, потёртости, масляные следы. */
+  const blotches = (count: number, colors: string[], min: number, max: number, alpha: [number, number]) => {
+    for (let i = 0; i < count; i++) {
+      ctx.fillStyle = colors[Math.floor(rng.next() * colors.length)];
+      ctx.globalAlpha = rng.range(alpha[0], alpha[1]);
+      ctx.beginPath();
+      ctx.ellipse(
+        rng.range(0, size),
+        rng.range(0, size),
+        rng.range(min, max),
+        rng.range(min * 0.6, max * 0.7),
+        rng.range(0, Math.PI),
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  };
+
   if (kind === 'grass') {
-    fill('#4b6b40');
-    for (let i = 0; i < 900; i++) {
+    fill('#4c6c41');
+    // Подложка: крупные пятна мха и вытоптанной земли.
+    blotches(26, ['#3c5734', '#587a49', '#46613a'], 18, 46, [0.25, 0.5]);
+    blotches(10, ['#5b4a36', '#4a3d2c'], 6, 16, [0.2, 0.4]);
+    // Травинки: три оттенка, разная длина и наклон.
+    for (let i = 0; i < 2600; i++) {
       const x = rng.range(0, size);
       const y = rng.range(0, size);
       const shade = rng.next();
       ctx.strokeStyle =
-        shade < 0.4 ? 'rgba(28,52,28,0.55)' : shade < 0.8 ? 'rgba(90,126,72,0.45)' : 'rgba(120,150,90,0.35)';
-      ctx.lineWidth = rng.range(0.6, 1.4);
+        shade < 0.35 ? 'rgba(32,58,30,0.55)' : shade < 0.72 ? 'rgba(96,132,74,0.5)' : 'rgba(134,164,96,0.42)';
+      ctx.lineWidth = rng.range(0.6, 1.5);
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + rng.range(-1.5, 1.5), y - rng.range(1, 4));
+      ctx.lineTo(x + rng.range(-2.2, 2.2), y - rng.range(2, 6));
       ctx.stroke();
     }
-    for (let i = 0; i < 40; i++) {
-      ctx.fillStyle = `rgba(40,60,35,${rng.range(0.1, 0.25)})`;
+    // Камешки и сухие листья.
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = rng.chance(50) ? 'rgba(150,148,130,0.35)' : 'rgba(90,74,44,0.4)';
       ctx.beginPath();
-      ctx.arc(rng.range(0, size), rng.range(0, size), rng.range(4, 14), 0, Math.PI * 2);
+      ctx.ellipse(rng.range(0, size), rng.range(0, size), rng.range(1, 2.6), rng.range(0.8, 1.8), rng.range(0, 3), 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (kind === 'dirt') {
-    fill('#5b4a36');
-    for (let i = 0; i < 700; i++) {
+    fill('#5c4a35');
+    blotches(30, ['#6b5740', '#4a3b2a', '#65523a'], 10, 40, [0.2, 0.45]);
+    for (let i = 0; i < 2200; i++) {
+      ctx.fillStyle = rng.chance(50) ? 'rgba(96,78,54,0.5)' : 'rgba(46,36,25,0.5)';
+      ctx.beginPath();
+      ctx.arc(rng.range(0, size), rng.range(0, size), rng.range(0.6, 2.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Камешки с тенью: объём без геометрии.
+    for (let i = 0; i < 40; i++) {
       const x = rng.range(0, size);
       const y = rng.range(0, size);
-      ctx.fillStyle = rng.chance(50) ? 'rgba(90,74,52,0.5)' : 'rgba(48,38,26,0.5)';
+      const r = rng.range(1.6, 4);
+      ctx.fillStyle = 'rgba(20,16,12,0.35)';
       ctx.beginPath();
-      ctx.arc(x, y, rng.range(0.6, 2.2), 0, Math.PI * 2);
+      ctx.ellipse(x + 0.8, y + 1, r, r * 0.7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(150,138,116,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * 0.72, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    for (let i = 0; i < 18; i++) {
-      ctx.fillStyle = 'rgba(120,112,96,0.35)';
-      ctx.beginPath();
-      ctx.ellipse(rng.range(0, size), rng.range(0, size), rng.range(2, 5), rng.range(1.5, 3), rng.range(0, 3), 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else if (kind === 'road') {
-    fill('#33383f');
-    for (let i = 0; i < 1400; i++) {
-      ctx.fillStyle = rng.chance(50) ? 'rgba(60,66,74,0.4)' : 'rgba(18,20,24,0.5)';
-      ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(0.8, 2), rng.range(0.8, 2));
-    }
-    ctx.strokeStyle = 'rgba(90,98,108,0.25)';
+    // Трещины высохшей земли.
+    ctx.strokeStyle = 'rgba(34,26,18,0.4)';
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, size * 0.5);
-    ctx.lineTo(size, size * 0.5);
-    ctx.stroke();
-  } else if (kind === 'metal') {
-    fill('#45515c');
-    ctx.strokeStyle = 'rgba(120,140,155,0.35)';
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i <= size; i += 32) {
+    for (let i = 0; i < 14; i++) {
+      let x = rng.range(0, size);
+      let y = rng.range(0, size);
       ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, size);
-      ctx.moveTo(0, i);
-      ctx.lineTo(size, i);
+      ctx.moveTo(x, y);
+      for (let step = 0; step < 4; step++) {
+        x += rng.range(-16, 16);
+        y += rng.range(-16, 16);
+        ctx.lineTo(x, y);
+      }
       ctx.stroke();
     }
-    for (let x = 16; x < size; x += 32) {
-      for (let y = 16; y < size; y += 32) {
-        ctx.fillStyle = 'rgba(150,170,185,0.35)';
+  } else if (kind === 'road') {
+    fill('#454b52');
+    blotches(18, ['#3b4148', '#50575f'], 20, 60, [0.2, 0.4]);
+    for (let i = 0; i < 3200; i++) {
+      ctx.fillStyle = rng.chance(50) ? 'rgba(66,72,80,0.4)' : 'rgba(16,18,22,0.45)';
+      ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(0.8, 2.2), rng.range(0.8, 2.2));
+    }
+    // Разметка: две пунктирные полосы, стёртые по краям.
+    ctx.fillStyle = 'rgba(196,188,150,0.32)';
+    for (let y = 0; y < size; y += 64) ctx.fillRect(size * 0.48, y + 8, 4, 34);
+    ctx.fillStyle = 'rgba(196,188,150,0.2)';
+    for (let y = 24; y < size; y += 64) ctx.fillRect(size * 0.15, y, 3, 22);
+    // Трещины и залитые швы.
+    ctx.strokeStyle = 'rgba(12,14,18,0.5)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 10; i++) {
+      let x = rng.range(0, size);
+      let y = rng.range(0, size);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let step = 0; step < 5; step++) {
+        x += rng.range(-20, 20);
+        y += rng.range(-20, 20);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  } else if (kind === 'metal') {
+    fill('#48545f');
+    // Панели обшивки: сдвинутые прямоугольники с фаской.
+    const panels = 4;
+    const step = size / panels;
+    for (let px = 0; px < panels; px++) {
+      for (let py = 0; py < panels; py++) {
+        const tone = rng.range(-12, 12);
+        ctx.fillStyle = `rgb(${72 + tone},${84 + tone},${95 + tone})`;
+        ctx.fillRect(px * step + 1.5, py * step + 1.5, step - 3, step - 3);
+        ctx.strokeStyle = 'rgba(150,170,185,0.28)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px * step + 1.5, py * step + 1.5, step - 3, step - 3);
+      }
+    }
+    // Заклёпки по углам панелей.
+    for (let px = 0; px <= panels; px++) {
+      for (let py = 0; py <= panels; py++) {
+        const x = Math.min(size - 5, Math.max(5, px * step));
+        const y = Math.min(size - 5, Math.max(5, py * step));
+        ctx.fillStyle = 'rgba(168,186,200,0.55)';
         ctx.beginPath();
-        ctx.arc(x, y, 1.4, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(18,24,30,0.4)';
+        ctx.beginPath();
+        ctx.arc(x + 0.9, y + 0.9, 1.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
-    for (let i = 0; i < 120; i++) {
+    // Потёртости и подпалины от плазмы.
+    blotches(14, ['#2c3742', '#5c6b78'], 8, 26, [0.15, 0.35]);
+    for (let i = 0; i < 220; i++) {
       ctx.fillStyle = 'rgba(20,26,32,0.35)';
       ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(1, 4), rng.range(1, 3));
     }
   } else {
     fill('#3b4550');
-    ctx.strokeStyle = 'rgba(110,128,142,0.3)';
-    ctx.lineWidth = 1.2;
-    for (let i = 0; i <= size; i += 42) {
+    // Внутренние плиты: сетка с подсветкой стыка.
+    ctx.strokeStyle = 'rgba(118,138,152,0.35)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= size; i += size / 4) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
       ctx.lineTo(i, size);
@@ -331,8 +406,19 @@ export function createGroundTexture(kind: 'grass' | 'dirt' | 'road' | 'floor' | 
       ctx.lineTo(size, i);
       ctx.stroke();
     }
-    for (let i = 0; i < 260; i++) {
-      ctx.fillStyle = 'rgba(22,28,34,0.3)';
+    ctx.strokeStyle = 'rgba(12,18,24,0.5)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= size; i += size / 4) {
+      ctx.beginPath();
+      ctx.moveTo(i + 2, 0);
+      ctx.lineTo(i + 2, size);
+      ctx.moveTo(0, i + 2);
+      ctx.lineTo(size, i + 2);
+      ctx.stroke();
+    }
+    blotches(20, ['#2f3942', '#48545f'], 10, 34, [0.18, 0.38]);
+    for (let i = 0; i < 400; i++) {
+      ctx.fillStyle = 'rgba(20,26,32,0.28)';
       ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(1, 3), rng.range(1, 3));
     }
   }
@@ -342,5 +428,43 @@ export function createGroundTexture(kind: 'grass' | 'dirt' | 'road' | 'floor' | 
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 4;
+  return tex;
+}
+
+/** Мягкая круглая тень под юнитом: заземляет фигуру без лишнего прохода теней. */
+export function createBlobShadowTexture(): THREE.Texture {
+  const size = 64;
+  const { c, ctx } = canvas(size, size);
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, 'rgba(0,0,0,0.55)');
+  gradient.addColorStop(0.55, 'rgba(0,0,0,0.28)');
+  gradient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Кустик травы с прозрачностью: альфа-тест вместо полупрозрачности — без сортировки. */
+export function createGrassTexture(): THREE.Texture {
+  const size = 64;
+  const { c, ctx } = canvas(size, size);
+  const rng = makeRng(4242);
+  for (let i = 0; i < 18; i++) {
+    const x = rng.range(6, size - 6);
+    const h = rng.range(20, 46);
+    const lean = rng.range(-10, 10);
+    const shade = rng.next();
+    ctx.strokeStyle = shade < 0.3 ? '#2f5230' : shade < 0.7 ? '#477a3d' : '#6a9c52';
+    ctx.lineWidth = rng.range(1.4, 2.6);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, size - 1);
+    ctx.quadraticCurveTo(x + lean * 0.4, size - h * 0.6, x + lean, size - h);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

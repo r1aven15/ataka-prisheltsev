@@ -13,8 +13,18 @@
 
 ## Сборка Android локально
 Нужны JDK 21 (Capacitor 7 требует 21) и Android SDK (platform 35, build-tools 34).
-`printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties`, затем `cd android && ./gradlew assembleDebug`.
-JDK 17 не подходит: `error: invalid source release: 21`.
+В песочнице они лежат в `/workspace/tools/jdk21` и `/workspace/tools/android-sdk`, но в `PATH` их нет:
+
+```bash
+export JAVA_HOME=/workspace/tools/jdk21 ANDROID_HOME=/workspace/tools/android-sdk
+export PATH=$JAVA_HOME/bin:$PATH
+npm run build && npx cap sync android
+cd android && ./gradlew assembleDebug assembleRelease
+cp app/build/outputs/apk/release/app-release.apk ../dist/android/
+```
+
+JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` без `JAVA_HOME` в `PATH`
+падает с `exec: java: not found`.
 
 ## Архитектура
 - `src/logic/*` — чистая логика без DOM. Любая игровая механика живёт здесь и покрывается юнит-тестами.
@@ -77,6 +87,33 @@ JDK 17 не подходит: `error: invalid source release: 21`.
   броня); помощники `box`, `capsule`, `cylinder`.
 - Тесты: `tests/unit/market.test.ts`, `tests/unit/countries.test.ts`; e2e — рынок, штаб, наблюдение.
   Полный бой в e2e идёт до 40 ходов: `test.setTimeout(240_000)`.
+
+## 2.0 — графика: модели, свет, адаптивное качество
+
+- **Модели — слитые меши, а не десятки примитивов.** `models.ts`: `Part` собирает куски через
+  `mergeGeometries` и красит их в цвета вершин (`paint`), материал — `vertexColors: true`.
+  На фигуру выходит 12–16 мешей: 2 ноги, бёдра, торс, 2 наплечника, голова, 2 руки, оружие,
+  плюс 2–3 меша со свечением. Светящиеся части идут в отдельный `MeshBasicMaterial` без света.
+- **Тени-контакты и трава — инстансы.** `buildGrass` кладёт кустики одной `InstancedMesh`
+  (альфа-тест по текстуре, без отбрасывания тени), кроны деревьев — три инстанса разного оттенка
+  через `setColorAt`. Детали пропсов (ящик, бочка, стена) запекаются в цвета вершин, поэтому
+  детализация не добавляет draw calls.
+- **Акценты отряда по имени**: `accentIndex(name)` — стабильный хеш в `SOLDIER_ACCENTS`, чтобы бойцы
+  не выглядели клонами. Тир брони — `armorTier(percent)`: 0 / 20 / 40+.
+- **Качество выбирается по устройству** (`quality.ts`): `initialQuality({dpr, cores, mobile})`,
+  `nextPixelRatio(current, fps, seconds, cap)` — вниз через 2 с просадки, вверх через 5 с стабильных
+  60 FPS. `BattleHud` передаёт уровень в `BattleView`, поэтому на телефоне тени 1024 и нет SMAA.
+- **Камера ближе к отряду**: `centerCamera()` ставит 14 (десктоп) / 18 (портрет), зум 6–26.
+  Раньше камера отъезжала на всю карту и юниты были неразличимы.
+- **Бюджет кадра проверяется тестом** `графика: бюджет draw calls…`: `window.__BATTLE__.stats()`
+  (≤ 120 вызовов, < 600k треугольников) и `unitMeshCount()` (≤ 16 мешей на фигуру).
+  `__BATTLE__.stats()` живёт в `engine.ts`; после смены качества пересоздаётся композер.
+- **Не включайте `vertexColors` вслепую**: материал с `vertexColors: true` и геометрией без атрибута
+  `color` рисует чёрное. В `battleView` флаг считается как `Boolean(geometry.getAttribute('color'))`.
+- **Bloom жжёт светлые пикапы.** Порог 0.8 и `emissiveIntensity ≤ 0.3`: иначе артефакты («сплав»)
+  превращались в белые пятна на земле.
+- Смотреть модели удобно отдельной страницей Vite (`/modelview.html` + `src/dev/modelview.ts`),
+  но в репозиторий её не коммитьте: это отладочный инструмент, а не часть игры.
 
 ## 1.4 — компактный HUD, броня в процентах, вращение глобуса
 

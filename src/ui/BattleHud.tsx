@@ -1,6 +1,7 @@
 /** Тактический бой: 3D-сцена, HUD, действия, панели. */
 import { useEffect, useRef, useState } from 'react';
 import { BattleView } from '../game/battleView';
+import { initialQuality } from '../game/quality';
 import { pathFor, reachableFor, shotChance } from '../logic/battle';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
@@ -207,7 +208,12 @@ export function BattleHud() {
         },
         onHover: (tile) => setHover(tile)
       },
-      'high'
+      // Качество выбирается по устройству: телефон не тянет 2048-е тени и SMAA.
+      initialQuality({
+        dpr: window.devicePixelRatio || 1,
+        cores: navigator.hardwareConcurrency || 4,
+        mobile: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
+      })
     );
     viewRef.current = view;
     (window as unknown as { __BATTLE_VIEW__: BattleView }).__BATTLE_VIEW__ = view;
