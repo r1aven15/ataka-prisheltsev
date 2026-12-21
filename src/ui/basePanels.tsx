@@ -2,12 +2,17 @@
 import { useState } from 'react';
 import { registry } from '../logic/registry';
 import {
+  CONTAINMENT_CAPACITY,
+  INTERROGATION_COST,
+  INTERROGATION_POINTS,
+  INTERROGATION_TOPICS,
   PRODUCTION_TARGET,
   UPGRADES,
   bestReadyAircraft,
   productionCatalog,
   productionEta,
   radarRange,
+  researchEta,
   shipDamage
 } from '../logic/geoscape';
 import { APK_MIRROR_URL, APP_VERSION, checkForUpdate, openExternal, type UpdateInfo } from '../logic/updater';
@@ -281,6 +286,99 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
+    </Panel>
+  );
+}
+
+/**
+ * Лаборатория: текущее исследование и пленные на «Содержании».
+ * Допрос первого пленного вида открывает профильную тему, дальше — очки в текущую.
+ */
+export function LabPanel({ onClose }: { onClose: () => void }) {
+  const geo = useGame((s) => s.geo);
+  const interrogate = useGame((s) => s.interrogateCaptive);
+  const current = geo.research ? registry.researchNode(geo.research.id) : null;
+  const captives = Object.entries(geo.captives ?? {}).filter(([, count]) => count > 0);
+  const held = captives.reduce((sum, [, count]) => sum + count, 0);
+  const eta = researchEta(geo);
+
+  return (
+    <Panel
+      title="Лаборатория"
+      subtitle={`учёных: ${geo.scientists} · пленных: ${held}/${CONTAINMENT_CAPACITY}`}
+      onClose={onClose}
+      testId="panel-lab"
+      className="h-full"
+    >
+      <div className="border border-ufo-line/70 bg-black/25 p-2">
+        <div className="ufo-label mb-1">текущее исследование</div>
+        {current ? (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-ufo-text">{current.name}</span>
+              <Tag tone="accent">в работе</Tag>
+            </div>
+            <div className="mt-1.5">
+              <Bar label="Прогресс" value={geo.research!.progress} max={current.cost} />
+            </div>
+            <p className="mt-1 font-mono text-[10px] text-ufo-dim">
+              {eta === null ? 'нужны учёные' : `осталось ~${eta} игровых минут`}
+            </p>
+          </>
+        ) : (
+          <p className="text-[11px] text-ufo-dim">Тема не выбрана: откройте «Науку» и начните исследование.</p>
+        )}
+      </div>
+
+      <div className="ufo-label mb-1 mt-3">пленные на «Содержании»</div>
+      {captives.length === 0 ? (
+        <p className="text-[11px] leading-snug text-ufo-dim" data-testid="lab-empty">
+          Пленных нет. Победа в операции приносит одного живого пришельца — его привозят в «Содержание».
+        </p>
+      ) : (
+        <div className="space-y-1.5">
+          {captives.map(([species, count]) => {
+            const alien = registry.alien(species);
+            const topicId = INTERROGATION_TOPICS[species];
+            const topic = topicId ? registry.researchNode(topicId) : undefined;
+            const known = topic ? geo.completedResearch.includes(topic.id) : false;
+            return (
+              <div
+                key={species}
+                className="border border-ufo-line/70 bg-black/25 p-2"
+                data-testid={`lab-captive-${species}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] text-ufo-text">
+                    {alien.name} <span className="ufo-label">×{count}</span>
+                  </span>
+                  <Btn
+                    variant="accent"
+                    className="!min-h-[30px] !px-2 !text-[10px]"
+                    onClick={() => interrogate(species)}
+                    testId={`interrogate-${species}`}
+                  >
+                    Допрос · ${INTERROGATION_COST}
+                  </Btn>
+                </div>
+                <p className="mt-1 text-[10px] leading-snug text-ufo-dim">
+                  {known
+                    ? `тема «${topic?.name ?? '—'}» изучена: допрос даст +${INTERROGATION_POINTS} очков в текущее исследование`
+                    : topic
+                      ? `допрос откроет тему «${topic.name}» без очереди`
+                      : 'данные по этому виду уже собраны'}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <p className="mt-3 text-[10px] leading-snug text-ufo-dim">
+        Допрос стоит ${INTERROGATION_COST} и забирает одного пленного. Первый пленный каждого вида открывает
+        профильную тему: Серый — пси-лабораторию, Броненосец — сплавы, Мутон — плазму. Дальше допросы ускоряют
+        текущее исследование.
+      </p>
     </Panel>
   );
 }

@@ -87,7 +87,7 @@ export function MarketPanel({ onClose }: { onClose: () => void }) {
 
 export function CommandPanel({ onClose }: { onClose: () => void }) {
   const geo = useGame((s) => s.geo);
-  const startMission = useGame((s) => s.startMission);
+  const openSquadPicker = useGame((s) => s.openSquadPicker);
   const funding = dailyFunding(geo);
 
   return (
@@ -128,7 +128,7 @@ export function CommandPanel({ onClose }: { onClose: () => void }) {
                   <Btn
                     variant="accent"
                     className="!min-h-[26px] !px-2 !text-[9px]"
-                    onClick={() => startMission(country.id)}
+                    onClick={() => openSquadPicker(country.id)}
                     testId={`country-mission-${country.id}`}
                   >
                     Принять

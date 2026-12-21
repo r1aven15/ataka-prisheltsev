@@ -49,6 +49,8 @@ export interface BattleOptions {
   medkitHeal?: number;
   /** «Пси-лаборатория»: пси-удар Серых вдвое слабее по морали. */
   psiShield?: boolean;
+  /** Исследования подготовки: прибавка HP/TU/меткости/реакции всем бойцам отряда. */
+  rosterBonus?: { hp?: number; tu?: number; aim?: number; reaction?: number };
 }
 
 /** Угроза, при которой пришельцы воюют «как есть», без поправок. */
@@ -72,21 +74,24 @@ export function createBattle(options: BattleOptions): BattleState {
     // Тяжёлому оружию ракетница положена по штату, остальным — только из рюкзака.
     const heavySupport = weapon.id === 'heavy' || weapon.id === 'heavy_plasma';
     const rockets = (heavySupport ? 2 : 0) + (soldier.items.find((it) => it.itemId === 'rocket')?.count ?? 0);
+    const bonus = options.rosterBonus ?? {};
+    const maxHp = soldier.stats.hp + (bonus.hp ?? 0);
+    const maxTu = soldier.stats.tu + (bonus.tu ?? 0);
     units.push({
       id: soldier.id,
       name: soldier.name,
       faction: 'xcom',
       x: point.x,
       y: point.y,
-      hp: soldier.stats.hp,
-      maxHp: soldier.stats.hp,
-      tu: soldier.stats.tu,
-      maxTu: soldier.stats.tu,
+      hp: maxHp,
+      maxHp,
+      tu: maxTu,
+      maxTu,
       energy: soldier.stats.energy,
       maxEnergy: soldier.stats.energy,
       morale: 100,
-      aim: soldier.stats.aim,
-      reaction: soldier.stats.reaction,
+      aim: Math.min(95, soldier.stats.aim + (bonus.aim ?? 0)),
+      reaction: Math.min(90, soldier.stats.reaction + (bonus.reaction ?? 0)),
       armor: armor.armor,
       weaponId: weapon.id,
       ammo: weapon.ammo,

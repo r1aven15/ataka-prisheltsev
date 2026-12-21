@@ -240,6 +240,10 @@ export interface GeoState {
   stats: { missions: number; wins: number; losses: number; kills: number; ufosDown: number };
   log: string[];
   difficulty: 'норма' | 'сложно';
+  /** Бойцы, выбранные на вылет. Пусто — штаб берёт первых готовых. */
+  squadIds?: string[];
+  /** Пленные пришельцы на «Содержании»: id вида → количество. */
+  captives?: Record<string, number>;
 }
 
 export type Screen = 'menu' | 'geo' | 'battle' | 'result';

@@ -7,7 +7,7 @@
 ## Команды
 - `npm run dev` — dev-сервер на `http://localhost:12000` (0.0.0.0).
 - `npm run build` — `tsc --noEmit` + vite build в `dist/` (PWA, service worker).
-- `npm test` — типы + 134 юнит-теста (`tests/unit`).
+- `npm test` — типы + 179 юнит-тестов (`tests/unit`).
 - `npm run test:e2e` — Playwright, конфиг `playwright.config.ts`, preview на 4173, скриншоты в `docs/screenshots`.
 - `npm run android:apk` — сборка debug + release APK в `dist/android/` (`app-debug.apk`, `app-release.apk`).
 
@@ -206,6 +206,34 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
 - **Проверка обновлений**: тег релиза — `latest`, версия в названии («АТАКА ПРИШЕЛЬЦЕВ 1.3.0»),
   `checkForUpdate` берёт номер из названия, если тег не числовой (`tests/unit/updater.test.ts`).
 - Скриншоты для приёмки: `21-geo-mobile.png`, `24-battle-mobile.png` (360×800), `23-geo-mobile-412.png`.
+
+## 2.5.0 — сбор отряда, подготовка бойцов, лаборатория
+
+- **Отряд выбирает игрок, а не порядок в казарме.** `GeoState.squadIds` — выбор на следующий вылет;
+  `squadForMission(geo)` берёт выбранных (только живых и не в госпитале), при пустом списке — первых
+  готовых. `normalizeSquad(geo, ids)` чистит выбор от выбывших и обрезает по `squadCapacity(geo)`
+  (4 + «Расширенный десантный отсек» = 5).
+- **`startMission` не должен упираться в форму.** Программный вызов (`store.getState().startMission()`)
+  идёт с автоподбором, поэтому e2e-тесты боя не сломались. Ограничение выбора живёт в UI: кнопка
+  «Вылет» в окне сборов `disabled` при нулевом составе.
+- **`openSquadPicker` дозаполняет пустой выбор** первыми готовыми бойцами: окно всегда открывается
+  с рабочим составом, и «Снять всех» — осознанное действие игрока.
+- **Все кнопки вылета идут через сборы**: `geo-start-mission`, `geo-crash-mission`,
+  `geo-m-crash-mission`, `country-mission-*` (`CommandPanel` → `openSquadPicker(countryId)`).
+  Если добавляете новую точку запуска — открывайте окно, а не зовите `startMission` напрямую.
+- **Бонусы подготовки** — `rosterBonus(completed)` + `ROSTER_UPGRADES` в `geoscape.ts`
+  (`combat_training` +10 TU/+1 реакция, `composite_plating` +12 HP, `neural_link` +6 меткости).
+  Применяются в `createBattle({ rosterBonus })` и показываются через `combatStats(soldier, completed)`.
+  Добавили тему — впишите её и в `ROSTER_UPGRADES`, и в `unlockName` в `panels.tsx`.
+- **Пленные**: `missionCaptives(geo, report)` даёт одного пришельца за победу (до `CONTAINMENT_CAPACITY`
+  = 6), `applyBattleReport` кладёт его в `geo.captives`. Допрос — `interrogate(geo, species)`:
+  первый пленный вида открывает `INTERROGATION_TOPICS[species]` без очереди, дальше +40 очков в текущую
+  тему; без активного исследования допрос отказывает, чтобы пленный не пропадал зря.
+- **Старые сохранения**: `continueGame` досоздаёт `squadIds` и `captives`; новые поля в `GeoState`
+  держите опциональными (`?`), иначе загрузка старого сейва даст `undefined` в UI.
+- **Кнопка вылета в окне сборов — `sticky bottom-0`**: список бойцов прокручивается, а решение всегда
+  под рукой (проверено на 915×412 и 390×844).
+- Тесты: `tests/unit/roster.test.ts` (14), e2e «сбор отряда…» и «лаборатория: допрос пленного…».
 
 ## 2.4.1 — снаряжение из исследований и склада
 

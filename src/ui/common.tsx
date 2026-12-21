@@ -70,6 +70,7 @@ export function Panel({
               onClick={onClose}
               className="flex h-6 w-6 items-center justify-center border border-ufo-line text-ufo-dim hover:border-ufo-accent hover:text-ufo-accent"
               aria-label="Закрыть"
+              data-testid={testId ? `${testId}-close` : 'panel-close'}
             >
               ×
             </button>

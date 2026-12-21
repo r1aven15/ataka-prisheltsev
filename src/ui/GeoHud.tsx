@@ -6,7 +6,8 @@ import { useGame } from '../store/gameStore';
 import { Btn, MusicToggle, Panel, Stat, Tag, Toasts } from './common';
 import { DossierPanel, HelpPanel, JournalPanel, ModsPanel, ResearchPanel, ShipPanel, SoldiersPanel } from './panels';
 import { LoadoutPanel } from './LoadoutPanel';
-import { HangarPanel, StoragePanel, UpdatePanel, WorkshopPanel } from './basePanels';
+import { SquadPicker } from './SquadPicker';
+import { HangarPanel, LabPanel, StoragePanel, UpdatePanel, WorkshopPanel } from './basePanels';
 import { CommandPanel, MarketPanel } from './tradePanels';
 
 type PanelKind =
@@ -25,6 +26,7 @@ type PanelKind =
   | 'market'
   | 'command'
   | 'mods'
+  | 'lab'
   | null;
 
 const SPEEDS = [
@@ -47,6 +49,7 @@ const ACTIONS: { id: Exclude<PanelKind, null>; label: string; testId: string }[]
   { id: 'dossier', label: '◉ Досье', testId: 'geo-dossier' },
   { id: 'journal', label: '≡ Журнал', testId: 'geo-journal' },
   { id: 'help', label: '? Помощь', testId: 'geo-help' },
+  { id: 'lab', label: '⌬ Лаборатория', testId: 'geo-lab' },
   { id: 'mods', label: '⧉ Моды', testId: 'geo-mods' },
   { id: 'update', label: '⟳ Обновл.', testId: 'geo-update' }
 ];
@@ -57,7 +60,9 @@ export function GeoHud() {
   const geo = useGame((s) => s.geo);
   const advance = useGame((s) => s.advance);
   const intercept = useGame((s) => s.intercept);
-  const startMission = useGame((s) => s.startMission);
+  const openSquadPicker = useGame((s) => s.openSquadPicker);
+  const squadPicker = useGame((s) => s.squadPicker);
+  const squadSize = useGame((s) => s.geo.squadIds?.length ?? 0);
   const toMenu = useGame((s) => s.toMenu);
   const loadoutSoldierId = useGame((s) => s.loadoutSoldierId);
   const openLoadout = useGame((s) => s.openLoadout);
@@ -152,7 +157,7 @@ export function GeoHud() {
               <Btn
                 className="!min-h-[26px] shrink-0 !px-2 !text-[9.5px]"
                 variant="accent"
-                onClick={startMission}
+                onClick={() => openSquadPicker()}
                 testId="geo-m-crash-mission"
               >
                 к обломкам
@@ -217,7 +222,7 @@ export function GeoHud() {
                     </Btn>
                   )}
                   {ufo.crashed && (
-                    <Btn className="mt-1.5 w-full !min-h-[32px] !text-[10px]" variant="accent" onClick={startMission} testId="geo-crash-mission">
+                    <Btn className="mt-1.5 w-full !min-h-[32px] !text-[10px]" variant="accent" onClick={() => openSquadPicker()} testId="geo-crash-mission">
                       К обломкам
                     </Btn>
                   )}
@@ -267,11 +272,14 @@ export function GeoHud() {
           <Btn
             variant="accent"
             className="!h-11 whitespace-nowrap !px-2.5 !text-[11px] sm:!px-4 sm:!text-[12px]"
-            onClick={startMission}
+            onClick={() => openSquadPicker()}
             testId="geo-start-mission"
           >
             ▸ Вылет на задание
           </Btn>
+          <span className="hidden shrink-0 font-mono text-[10px] text-ufo-dim sm:inline" data-testid="geo-squad-size">
+            отряд {squadSize || 'авто'}
+          </span>
           <Btn className="!h-11 whitespace-nowrap !px-2 !text-[11px] sm:!px-3 sm:!text-[12px]" onClick={() => setPanel('soldiers')} testId="geo-squad">
             Отряд · {squadReady}
           </Btn>
@@ -319,6 +327,7 @@ export function GeoHud() {
             {panel === 'market' && <MarketPanel onClose={() => setPanel(null)} />}
             {panel === 'command' && <CommandPanel onClose={() => setPanel(null)} />}
             {panel === 'mods' && <ModsPanel onClose={() => setPanel(null)} />}
+            {panel === 'lab' && <LabPanel onClose={() => setPanel(null)} />}
             {panel === 'base' && (
               <Panel title={geo.base.name} subtitle="постройки" onClose={() => setPanel(null)} testId="panel-base" className="h-full">
                 <div className="grid grid-cols-2 gap-1.5">
@@ -346,6 +355,14 @@ export function GeoHud() {
                 </div>
               </Panel>
             )}
+          </div>
+        </div>
+      )}
+
+      {squadPicker && (
+        <div className="absolute inset-0 z-50 flex items-start justify-center bg-black/65 p-2 pt-8 md:p-6">
+          <div className="h-[calc(100%-16px)] w-full max-w-[720px]">
+            <SquadPicker />
           </div>
         </div>
       )}

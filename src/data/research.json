@@ -186,5 +186,65 @@
     },
     "unlocks": [],
     "dossier": "Мышечные волокна «Броненосца» плотнее человеческих втрое. Труп расходуется на образцы."
+  },
+  {
+    "id": "combat_training",
+    "name": "Боевая подготовка",
+    "cost": 120,
+    "price": 250,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {},
+    "unlocks": [
+      "training"
+    ],
+    "dossier": "Инструкторы гоняют отряд по полосе препятствий с трофейным оружием. Все бойцы получают +10 TU и +1 реакцию."
+  },
+  {
+    "id": "composite_plating",
+    "name": "Композитные вставки",
+    "cost": 140,
+    "price": 300,
+    "requires": [
+      "alien_alloy"
+    ],
+    "requiresItems": {
+      "alien_alloy": 1
+    },
+    "unlocks": [
+      "plating"
+    ],
+    "dossier": "Пластины из сплава пришельцев под кевлар. Каждому бойцу +12 HP: попадание плазмера уже не смертельно."
+  },
+  {
+    "id": "neural_link",
+    "name": "Нейроинтерфейс",
+    "cost": 200,
+    "price": 450,
+    "requires": [
+      "psi_lab"
+    ],
+    "requiresItems": {
+      "elerium": 1
+    },
+    "unlocks": [
+      "neural"
+    ],
+    "dossier": "Прививка от пси-связи Серых работает и в обратную сторону: +6 меткости всему отряду."
+  },
+  {
+    "id": "squad_bay",
+    "name": "Расширенный десантный отсек",
+    "cost": 150,
+    "price": 350,
+    "requires": [
+      "ufo_nav"
+    ],
+    "requiresItems": {},
+    "unlocks": [
+      "squad_bay"
+    ],
+    "dossier": "Переоборудованный отсек «Мстителя» берёт на борт пятого бойца."
   }
 ]

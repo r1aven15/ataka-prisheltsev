@@ -1,7 +1,7 @@
 /** Окна поверх карты: исследования, личный состав, рюкзак, досье, корабль, журнал. */
 import { useState } from 'react';
 import { registry } from '../logic/registry';
-import { availableResearch, researchBlocker, researchEta } from '../logic/geoscape';
+import { availableResearch, combatStats, researchBlocker, researchEta, rosterBonus } from '../logic/geoscape';
 import { loadoutInfo } from '../logic/loadout';
 import { xpToNext } from '../logic/ranks';
 import { useGame } from '../store/gameStore';
@@ -109,6 +109,10 @@ export function ResearchPanel({ onClose }: { onClose: () => void }) {
 }
 
 function unlockName(id: string): string {
+  if (id === 'training') return 'боевая подготовка (+10 TU)';
+  if (id === 'plating') return 'композитные вставки (+12 HP)';
+  if (id === 'neural') return 'нейроинтерфейс (+6 меткости)';
+  if (id === 'squad_bay') return 'пятое место в отряде';
   const weapon = registry.get().weapons.find((w) => w.id === id);
   if (weapon) return weapon.name;
   const armor = registry.get().armor.find((a) => a.id === id);
@@ -123,11 +127,13 @@ export function SoldiersPanel({ onClose, onOpenLoadout }: { onClose: () => void;
   const geo = useGame((s) => s.geo);
   const hire = useGame((s) => s.hire);
   const autoEquip = useGame((s) => s.autoEquipSoldier);
+  const bonus = rosterBonus(geo.completedResearch);
+  const squadIds = new Set(geo.squadIds ?? []);
 
   return (
     <Panel
       title="Личный состав"
-      subtitle={`боеготовых: ${geo.soldiers.filter((s) => s.alive && !(s.injury && s.injury > 0)).length} · госпиталь: ${geo.soldiers.filter((s) => (s.injury ?? 0) > 0).length}`}
+      subtitle={`боеготовых: ${geo.soldiers.filter((s) => s.alive && !(s.injury && s.injury > 0)).length} · в отряде: ${squadIds.size} · госпиталь: ${geo.soldiers.filter((s) => (s.injury ?? 0) > 0).length}`}
       onClose={onClose}
       testId="panel-soldiers"
       className="h-full"
@@ -143,6 +149,7 @@ export function SoldiersPanel({ onClose, onOpenLoadout }: { onClose: () => void;
           const armor = registry.armor(soldier.armorId);
           const info = loadoutInfo(soldier);
           const next = xpToNext(soldier);
+          const stats = combatStats(soldier, geo.completedResearch);
           return (
             <div
               key={soldier.id}
@@ -152,7 +159,8 @@ export function SoldiersPanel({ onClose, onOpenLoadout }: { onClose: () => void;
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate text-[12px] text-ufo-text">
-                    {soldier.name} <span className="ufo-label">{soldier.rank}</span>
+                    {soldier.name} <span className="ufo-label">{soldier.rank}</span>{' '}
+                    {squadIds.has(soldier.id) && <Tag tone="accent">в отряде</Tag>}
                   </div>
                   <div className="truncate text-[10px] text-ufo-dim">
                     {weapon.short} · {armor.name} · {info.weight}/{info.capacity} кг
@@ -184,13 +192,20 @@ export function SoldiersPanel({ onClose, onOpenLoadout }: { onClose: () => void;
                 </div>
               </div>
               <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-0.5">
-                <Stat label="HP" value={soldier.stats.hp} />
-                <Stat label="TU" value={soldier.stats.tu} />
-                <Stat label="Меткость" value={soldier.stats.aim} />
-                <Stat label="Реакция" value={soldier.stats.reaction} />
+                <Stat label="HP" value={stats.hp} />
+                <Stat label="TU" value={stats.tu} />
+                <Stat label="Меткость" value={stats.aim} />
+                <Stat label="Реакция" value={stats.reaction} />
                 <Stat label="Сила" value={soldier.stats.strength} />
                 <Stat label="Вылетов" value={soldier.missions} />
               </div>
+              {(bonus.hp || bonus.tu || bonus.aim || bonus.reaction) > 0 && (
+                <p className="mt-1 font-mono text-[9px] text-ufo-accent/80" data-testid={`soldier-bonus-${soldier.id}`}>
+                  подготовка: {[bonus.hp ? `+${bonus.hp} HP` : '', bonus.tu ? `+${bonus.tu} TU` : '', bonus.aim ? `+${bonus.aim} метк.` : '', bonus.reaction ? `+${bonus.reaction} реак.` : '']
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
             </div>
           );
         })}

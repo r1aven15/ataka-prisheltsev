@@ -124,6 +124,7 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
 
     // Вылет на задание.
     await page.getByTestId('geo-start-mission').click();
+    await page.getByTestId('squad-launch').click();
     await expect(page.getByTestId('battle-stage')).toBeVisible();
     await page.waitForTimeout(2000);
     await page.screenshot({ path: `${SHOTS}/04-battle.png` });
@@ -220,6 +221,7 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     await page.getByTestId('menu-new-game').click();
     await page.waitForTimeout(1200);
     await page.getByTestId('geo-start-mission').click();
+    await page.getByTestId('squad-launch').click();
     // Баннер хода живёт полторы секунды и на медленном раннере успевает исчезнуть до проверки,
     // поэтому ждём постоянные индикаторы боя, а не всплывающий баннер.
     await expect(page.getByTestId('battle-stage')).toBeVisible();
@@ -265,6 +267,7 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     await page.getByTestId('menu-new-game').click();
     await page.waitForTimeout(1200);
     await page.getByTestId('geo-start-mission').click();
+    await page.getByTestId('squad-launch').click();
     await page.waitForTimeout(2500);
 
     const hud = page.getByTestId('hud-unit');
@@ -283,6 +286,7 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     await page.getByTestId('menu-new-game').click();
     await page.waitForTimeout(1200);
     await page.getByTestId('geo-start-mission').click();
+    await page.getByTestId('squad-launch').click();
     await page.waitForTimeout(2500);
 
     const unit = await page.getByTestId('hud-unit').boundingBox();
@@ -332,6 +336,7 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     await page.getByTestId('menu-new-game').click();
     await page.waitForTimeout(1200);
     await page.getByTestId('geo-start-mission').click();
+    await page.getByTestId('squad-launch').click();
     await page.waitForTimeout(2500);
 
     await expect(page.getByTestId('hud-unit')).toBeVisible();
@@ -482,6 +487,7 @@ test('большая карта: туман войны, мини-карта и �
   await page.getByTestId('menu-new-game').click();
   await page.waitForTimeout(800);
   await page.getByTestId('geo-start-mission').click();
+  await page.getByTestId('squad-launch').click();
   await page.waitForSelector('[data-testid="battle-stage"]', { timeout: 20_000 });
   await page.waitForTimeout(1500);
 
@@ -668,6 +674,9 @@ test('командный центр: страны, паника и задани�
 
   // Задание страны запускает бой с её названием в заголовке.
   await page.getByTestId('country-mission-ru').click();
+  // Контракт страны тоже идёт через сбор отряда.
+  await expect(page.getByTestId('panel-squad-picker')).toBeVisible();
+  await page.getByTestId('squad-launch').click();
   await expect(page.getByTestId('battle-mission')).toContainText('Россия', { timeout: 20_000 });
   const countryId = await page.evaluate(
     () => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().battle?.countryId ?? null
@@ -959,6 +968,7 @@ test('граната летит на 12 клеток, бойца меняют т
   await page.getByTestId('menu-new-game').click();
   await page.waitForTimeout(1200);
   await page.getByTestId('geo-start-mission').click();
+  await page.getByTestId('squad-launch').click();
   await expect(page.getByTestId('battle-stage')).toBeVisible();
   await page.waitForTimeout(1500);
 
@@ -1090,5 +1100,92 @@ test('лазер: исследование открывает винтовку, 
   await expect.poll(async () => (await read()).toast).toContain('на складе нет');
   expect((await read()).weapons[1]).not.toBe('laser');
   await page.screenshot({ path: `${SHOTS}/39-laser-denied.png` });
+  expect(errors).toHaveLength(0);
+});
+
+test('сбор отряда: выбор бойцов, вместимость отсека и рюкзак перед вылетом', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(1200);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(800);
+
+  await page.getByTestId('geo-start-mission').click();
+  await expect(page.getByTestId('panel-squad-picker')).toBeVisible();
+  // По умолчанию штаб предлагает первых четырёх готовых.
+  await expect(page.getByTestId('squad-counter')).toContainText('4 / 4');
+
+  await page.getByTestId('squad-clear').click();
+  await expect(page.getByTestId('squad-counter')).toContainText('0 / 4');
+  await expect(page.getByTestId('squad-launch')).toBeDisabled();
+
+  const ids = await page.evaluate(() =>
+    (window as unknown as { __GAME__: any }).__GAME__.getState().geo.soldiers.map((s: any) => s.id)
+  );
+  for (const id of ids.slice(0, 4)) await page.getByTestId(`squad-pick-${id}`).click();
+  await expect(page.getByTestId('squad-counter')).toContainText('4 / 4');
+
+  // Пятый боец не влезает: отказ с объяснением, выбор не меняется.
+  await page.getByTestId(`squad-pick-${ids[4]}`).click();
+  await expect(page.getByTestId('squad-counter')).toContainText('4 / 4');
+  await expect(page.locator('body')).toContainText('4 места');
+
+  // Рюкзак открывается прямо из сборов и возвращает обратно.
+  await page.getByTestId(`squad-loadout-${ids[0]}`).click();
+  await expect(page.getByTestId('panel-loadout')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/40-squad-loadout.png` });
+  await page.getByTestId('panel-loadout-close').click();
+
+  // Снимаем первого и ставим последнего: в бой идёт именно выбранный состав.
+  await page.getByTestId('geo-start-mission').click();
+  await page.getByTestId(`squad-pick-${ids[0]}`).click();
+  await page.getByTestId(`squad-pick-${ids[4]}`).click();
+  await expect(page.getByTestId('squad-preview')).toContainText(ids.length ? 'На задание' : 'На задание');
+  await page.screenshot({ path: `${SHOTS}/41-squad-picker.png` });
+  await page.getByTestId('squad-launch').click();
+  await page.waitForSelector('[data-testid="battle-stage"]', { timeout: 20_000 });
+
+  const squadIds = await page.evaluate(() => {
+    const state = (window as unknown as { __GAME__: any }).__GAME__.getState();
+    return {
+      chosen: state.geo.squadIds,
+      inBattle: state.battle.units.filter((u: any) => u.faction === 'xcom').map((u: any) => u.id)
+    };
+  });
+  expect(squadIds.chosen).toHaveLength(4);
+  expect(squadIds.chosen).not.toContain(ids[0]);
+  expect(squadIds.inBattle.sort()).toEqual([...squadIds.chosen].sort());
+  expect(errors).toHaveLength(0);
+});
+
+test('лаборатория: допрос пленного открывает тему и ускоряет исследование', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(1200);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(800);
+
+  await page.evaluate(() => {
+    const game = (window as unknown as { __GAME__: any }).__GAME__;
+    const state = game.getState();
+    game.setState({ geo: { ...state.geo, money: 1200, captives: { grey: 2 } } });
+  });
+
+  await page.getByTestId('geo-lab').click();
+  await expect(page.getByTestId('panel-lab')).toBeVisible();
+  await expect(page.getByTestId('lab-captive-grey')).toContainText('×2');
+  await page.screenshot({ path: `${SHOTS}/42-lab-captives.png` });
+
+  await page.getByTestId('interrogate-grey').click();
+  await expect(page.locator('body')).toContainText('Пси-лаборатория');
+  const after = await page.evaluate(() => {
+    const state = (window as unknown as { __GAME__: any }).__GAME__.getState();
+    return { research: state.geo.completedResearch, captives: state.geo.captives, money: state.geo.money };
+  });
+  expect(after.research).toContain('psi_lab');
+  expect(after.captives.grey).toBe(1);
+  expect(after.money).toBe(1100);
   expect(errors).toHaveLength(0);
 });
