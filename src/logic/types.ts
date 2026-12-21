@@ -83,6 +83,8 @@ export interface BattleUnit {
   medevaced?: boolean;
   /** Боец в режиме наблюдения: стреляет по движущимся пришельцам в их ход. */
   overwatch?: boolean;
+  /** Сколько ходов пришелец оглушён стан-лучом: пропускает ходы и не стреляет. */
+  stunTurns?: number;
   alive: boolean;
   /** Последняя известная позиция для ИИ пришельцев. */
   lastKnown?: { x: number; y: number };
@@ -108,6 +110,7 @@ export type BattleEvent =
   | { type: 'revive'; x: number; y: number }
   | { type: 'heal'; x: number; y: number }
   | { type: 'psionic'; from: { x: number; y: number }; to: { x: number; y: number } }
+  | { type: 'stun'; from: { x: number; y: number }; to: { x: number; y: number }; hit: boolean }
   | { type: 'pickup'; x: number; y: number; kind: PickupKind };
 
 export interface BattleState {
@@ -265,4 +268,6 @@ export interface BattleReport {
   personnel?: { scientists: number; engineers: number };
   /** Пленные, доставленные в «Содержание»: вид → количество. */
   captured?: Record<string, number>;
+  /** Виды пришельцев, вынесенных с поля живыми: их оглушили и не добили. */
+  capturedAliens?: string[];
 }

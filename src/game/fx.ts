@@ -272,6 +272,54 @@ export class Fx {
     });
   }
 
+  /** Стан-луч: ломаная электрическая дуга от бойца к пришельцу. */
+  stun(from: THREE.Vector3, to: THREE.Vector3, hit: boolean) {
+    const points: THREE.Vector3[] = [from];
+    const segments = 6;
+    for (let i = 1; i < segments; i++) {
+      const t = i / segments;
+      const point = from.clone().lerp(to, t);
+      const jitter = hit ? 0.22 : 0.5;
+      point.x += (Math.random() - 0.5) * jitter;
+      point.y += (Math.random() - 0.5) * jitter;
+      point.z += (Math.random() - 0.5) * jitter;
+      points.push(point);
+    }
+    points.push(to);
+    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+    const material = new THREE.LineBasicMaterial({
+      color: hit ? 0x5cf0d2 : 0x8aa8b8,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending
+    });
+    const arc = new THREE.Line(geometry, material);
+    this.add({
+      object: arc,
+      life: 0,
+      ttl: 0.32,
+      update: (_item, _dt, progress) => {
+        material.opacity = (1 - progress) * (0.6 + Math.random() * 0.4);
+      },
+      dispose: () => {
+        geometry.dispose();
+        material.dispose();
+      }
+    });
+    if (!hit) return;
+    const burst = this.sprite(this.glowCyan, 0xffffff, 1.1, to, 0.9);
+    this.add({
+      object: burst,
+      life: 0,
+      ttl: 0.45,
+      update: (_item, _dt, progress) => {
+        burst.scale.setScalar(1.1 + progress * 0.8);
+        (burst.material as THREE.SpriteMaterial).opacity = 0.9 * (1 - progress);
+      },
+      dispose: () => (burst.material as THREE.SpriteMaterial).dispose()
+    });
+  }
+
   /** Постоянный очаг огня на клетке. */
   setFire(key: string, position: THREE.Vector3, on: boolean) {
     const existing = this.fires.get(key);

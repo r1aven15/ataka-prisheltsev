@@ -1192,3 +1192,150 @@ test('лаборатория: допрос пленного открывает �
   expect(after.money).toBe(1100);
   expect(errors).toHaveLength(0);
 });
+
+test('стан-луч: пришельца берут живым, он пропускает ходы и уезжает в «Содержание»', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(1500);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(800);
+  await page.evaluate(() => {
+    const game = (window as unknown as { __GAME__: any }).__GAME__;
+    game.setState({ seed: 4242, alienDelayMs: 0 });
+    game.getState().startMission();
+  });
+  await expect(page.getByTestId('battle-stage')).toBeVisible({ timeout: 20000 });
+  await page.waitForTimeout(1800);
+
+  // Двое пришельцев: одного ставим вплотную к бойцу, второго оставляем вдали.
+  const setup = await page.evaluate(() => {
+    const game = (window as unknown as { __GAME__: any }).__GAME__;
+    const battle = game.getState().battle;
+    const soldier = battle.units.find((u: any) => u.faction === 'xcom');
+    const aliens = battle.units.filter((u: any) => u.faction === 'alien');
+    const target = aliens[0];
+    const keeper = aliens[1] ?? aliens[0];
+    const units = battle.units.map((u: any) => {
+      if (u.id === target.id) return { ...u, x: soldier.x + 1, y: soldier.y };
+      if (u.faction === 'alien' && u.id !== keeper.id) return { ...u, alive: false, hp: 0 };
+      if (u.id === soldier.id) return { ...u, tu: u.maxTu, aim: 95 };
+      return u;
+    });
+    game.setState({
+      battle: {
+        ...battle,
+        units,
+        selectedId: soldier.id,
+        visible: battle.visible.map(() => true),
+        explored: battle.explored.map(() => true),
+        events: []
+      }
+    });
+    return { soldier: soldier.id, alien: target.id, keeper: keeper.id, species: target.alienId ?? 'grey', hp: target.hp };
+  });
+
+  await expect(page.getByTestId('hud-stun')).toBeEnabled();
+  await page.getByTestId('hud-stun').click();
+  await page.waitForTimeout(500);
+
+  // Стан-луч не гарантирован: повторяем попытки, каждый раз возвращая TU бойцу.
+  let stunned = false;
+  for (let attempt = 0; attempt < 6 && !stunned; attempt++) {
+    const point = await page.evaluate((id) => {
+      const view = (window as unknown as { __BATTLE_VIEW__: any }).__BATTLE_VIEW__;
+      view.focusUnit(id);
+      return view.unitScreenPoint(id) as { x: number; y: number } | null;
+    }, setup.alien);
+    expect(point, 'пришелец должен быть виден на экране').not.toBeNull();
+    await page.mouse.click(point!.x, point!.y);
+    await page.waitForTimeout(400);
+    stunned = await page.evaluate(
+      (id) => Boolean((window as unknown as { __GAME__: any }).__GAME__.getState().battle.units.find((u: any) => u.id === id)?.stunTurns),
+      setup.alien
+    );
+    if (!stunned) {
+      await page.evaluate((args) => {
+        const game = (window as unknown as { __GAME__: any }).__GAME__;
+        const battle = game.getState().battle;
+        game.setState({
+          battle: {
+            ...battle,
+            units: battle.units.map((u: any) => (u.id === args.soldier ? { ...u, tu: u.maxTu } : u)),
+            selectedId: args.soldier
+          }
+        });
+        game.getState().stunAt(args.alien);
+      }, { soldier: setup.soldier, alien: setup.alien });
+      await page.waitForTimeout(400);
+      stunned = await page.evaluate(
+        (id) => Boolean((window as unknown as { __GAME__: any }).__GAME__.getState().battle.units.find((u: any) => u.id === id)?.stunTurns),
+        setup.alien
+      );
+    }
+  }
+  expect(stunned, 'стан-луч так и не сработал').toBe(true);
+
+  // Пришелец жив, HP не тронуто, в журнале есть запись про оглушение.
+  const after = await page.evaluate((id) => {
+    const battle = (window as unknown as { __GAME__: any }).__GAME__.getState().battle;
+    const alien = battle.units.find((u: any) => u.id === id);
+    return {
+      alive: alien.alive,
+      hp: alien.hp,
+      stunTurns: alien.stunTurns,
+      x: alien.x,
+      y: alien.y,
+      log: battle.log.slice(0, 4)
+    };
+  }, setup.alien);
+  expect(after.alive).toBe(true);
+  expect(after.hp).toBe(setup.hp);
+  expect(after.stunTurns).toBeGreaterThan(0);
+  expect(after.log.some((line: string) => line.includes('стан-луч') || line.includes('оглушён'))).toBe(true);
+
+  // Ход пришельцев: оглушённый остаётся на месте, счётчик оглушения тикает.
+  await page.evaluate(async () => {
+    await (window as unknown as { __GAME__: any }).__GAME__.getState().endTurn();
+  });
+  await page.waitForTimeout(600);
+  const skipped = await page.evaluate((id) => {
+    const battle = (window as unknown as { __GAME__: any }).__GAME__.getState().battle;
+    const alien = battle.units.find((u: any) => u.id === id);
+    return { x: alien.x, y: alien.y, stunTurns: alien.stunTurns, outcome: battle.outcome };
+  }, setup.alien);
+  expect({ x: skipped.x, y: skipped.y }).toEqual({ x: after.x, y: after.y });
+  expect(skipped.stunTurns).toBe(after.stunTurns - 1);
+  expect(skipped.outcome).toBe('ongoing');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SHOTS}/44-stun-capture.png` });
+
+  // Добиваем второго пришельца — оглушённый уезжает в «Содержание» живым.
+  await page.evaluate(async (keeper) => {
+    const game = (window as unknown as { __GAME__: any }).__GAME__;
+    const battle = game.getState().battle;
+    game.setState({
+      battle: {
+        ...battle,
+        units: battle.units.map((u: any) => (u.id === keeper ? { ...u, alive: false, hp: 0 } : u))
+      }
+    });
+    await game.getState().endTurn();
+  }, setup.keeper);
+
+  await expect(page.getByTestId('result-screen')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('result-screen')).toContainText('ПОБЕДА');
+  await expect(page.getByTestId('result-screen')).toContainText('Содержание');
+  const report = await page.evaluate(() => (window as unknown as { __GAME__: any }).__GAME__.getState().report);
+  expect(report.capturedAliens).toContain(setup.species);
+
+  await page.getByTestId('result-to-geo').click();
+  await expect(page.getByTestId('geo-start-mission')).toBeVisible();
+  const geo = await page.evaluate(() => {
+    const state = (window as unknown as { __GAME__: any }).__GAME__.getState();
+    return { captives: state.geo.captives, log: state.geo.log.slice(0, 3) };
+  });
+  expect(geo.captives[setup.species] ?? 0).toBeGreaterThanOrEqual(1);
+  expect(geo.log.some((line: string) => line.includes('Содержание'))).toBe(true);
+  expect(errors).toHaveLength(0);
+});

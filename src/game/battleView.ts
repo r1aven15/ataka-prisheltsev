@@ -35,6 +35,7 @@ import {
   createBlobShadowTexture,
   createDownedHaloTexture,
   createDownedMarkerTexture,
+  createStunMarkerTexture,
   createGrassTexture,
   createGroundTexture,
   createStars
@@ -68,6 +69,8 @@ interface UnitView {
   marker?: THREE.Sprite;
   /** Красное пятно под телом: раненого видно на траве. */
   halo?: THREE.Mesh;
+  /** Молния над оглушённым пришельцем: видно, кого берут живым. */
+  stunMarker?: THREE.Sprite;
   /** Фаза дыхания: у каждого бойца своя, чтобы отряд не «дышал» синхронно. */
   seed: number;
   /** Базовые высоты корпуса и всей фигуры — для дыхания и покачивания шага. */
@@ -81,8 +84,10 @@ const tileTop = (tile: Tile | null): number => (tile ? 0.18 + tile.height * LEVE
 /** Текстуры креста и пятна общие: канвас на каждого раненого — лишняя память. */
 let downedMarkerTexture: THREE.Texture | null = null;
 let downedHaloTexture: THREE.Texture | null = null;
+let stunMarkerTex: THREE.Texture | null = null;
 const markerTexture = (): THREE.Texture => (downedMarkerTexture ??= createDownedMarkerTexture());
 const haloTexture = (): THREE.Texture => (downedHaloTexture ??= createDownedHaloTexture());
+const stunTexture = (): THREE.Texture => (stunMarkerTex ??= createStunMarkerTexture());
 
 export class BattleView {
   private engine: SceneEngine;
@@ -577,6 +582,19 @@ export class BattleView {
         view.marker = marker;
       }
       if (view.marker) view.marker.visible = Boolean(unit.downed);
+      // Оглушённый стан-лучом пришелец получает молнию над головой.
+      const stunned = unit.faction === 'alien' && Boolean(unit.stunTurns);
+      if (stunned && !view.stunMarker) {
+        const sprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: stunTexture(), transparent: true, depthTest: false })
+        );
+        sprite.scale.setScalar(0.6);
+        sprite.position.y = 1.05;
+        sprite.renderOrder = 12;
+        view.group.add(sprite);
+        view.stunMarker = sprite;
+      }
+      if (view.stunMarker) view.stunMarker.visible = stunned;
       if (!unit.alive && !unit.downed && view.death < 0) view.death = 0;
       // Пока идёт падение, модель видима: труп-подложка появляется в конце анимации.
       view.group.visible = Boolean(unit.alive || unit.downed) || (view.death >= 0 && view.death < 1);
@@ -879,6 +897,8 @@ export class BattleView {
         this.fx.death(world(event.x, event.y, 0.5), event.faction);
       } else if (event.type === 'heal' || event.type === 'pickup') {
         this.fx.heal(world(event.x, event.y, 0.3));
+      } else if (event.type === 'stun') {
+        this.fx.stun(world(event.from.x, event.from.y, 0.95), world(event.to.x, event.to.y, 0.8), event.hit);
       } else if (event.type === 'psionic') {
         this.fx.psionic(world(event.from.x, event.from.y, 1.1), world(event.to.x, event.to.y, 0.9));
       }
@@ -963,6 +983,11 @@ export class BattleView {
       }
 
       // Крест над раненым пульсирует, чтобы его было видно на фоне травы и обломков.
+      if (view.stunMarker?.visible) {
+        const pulse = 1 + Math.sin(elapsed * 6 + view.seed) * 0.16;
+        view.stunMarker.scale.setScalar(0.6 * pulse);
+        view.stunMarker.position.y = 1.05 + Math.sin(elapsed * 3.4 + view.seed) * 0.05;
+      }
       if (view.marker?.visible) {
         const pulse = 1 + Math.sin(elapsed * 4.2 + view.seed) * 0.14;
         view.marker.scale.setScalar(0.72 * pulse);

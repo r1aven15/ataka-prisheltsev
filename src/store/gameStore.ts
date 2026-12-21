@@ -21,6 +21,7 @@ import {
   fireRocket,
   reviveUnit as reviveLogic,
   shoot,
+  stunTarget,
   throwGrenade,
   toggleStance,
   useMedkit,
@@ -128,6 +129,8 @@ interface GameStore {
   nextSoldier: () => void;
   moveTo: (x: number, y: number) => void;
   shootAt: (targetId: string, mode: 'snap' | 'aimed') => void;
+  /** Стан-луч: оглушить пришельца в пяти клетках, чтобы взять его живым. */
+  stunAt: (targetId: string) => void;
   throwGrenadeAt: (x: number, y: number, kind?: 'frag' | 'incendiary') => void;
   fireRocketAt: (x: number, y: number) => void;
   /** Реанимация раненого аптечкой: цель — соседняя клетка. */
@@ -589,6 +592,28 @@ export const useGame = create<GameStore>((set, get) => ({
     if (battle.outcome !== 'ongoing') get().finishBattle();
   },
 
+  stunAt: (targetId) => {
+    const { battle } = get();
+    if (!battle || !battle.selectedId || battle.phase !== 'player') return;
+    const shooter = battle.units.find((u) => u.id === battle.selectedId)!;
+    const target = battle.units.find((u) => u.id === targetId);
+    const result = stunTarget(battle, battle.selectedId, targetId);
+    if (!result.ok) {
+      get().pushToast(`Стан-луч не сработал: ${result.reason ?? 'нет цели'}.`, 'warn');
+      return;
+    }
+    battle.contact = hasContact(battle);
+    ensureSelection(battle);
+    set({ battle: { ...battle } });
+    get().pushToast(
+      result.hit
+        ? `${shooter.name}: ${target?.name ?? 'пришелец'} оглушён — берите живым (шанс ${result.chance}%).`
+        : `${shooter.name}: стан-луч мимо (шанс ${result.chance}%).`,
+      result.hit ? 'good' : 'warn'
+    );
+    if (battle.outcome !== 'ongoing') get().finishBattle();
+  },
+
   throwGrenadeAt: (x, y, kind = 'frag') => {
     const { battle } = get();
     if (!battle || !battle.selectedId || battle.phase !== 'player') return;
@@ -783,7 +808,13 @@ export const useGame = create<GameStore>((set, get) => ({
       turns: battle.turn,
       salvage: battleSalvage(battle),
       loot: battleLoot(battle),
-      countryId: battle.countryId
+      countryId: battle.countryId,
+      capturedAliens:
+        battle.outcome === 'win'
+          ? battle.units
+              .filter((u) => u.faction === 'alien' && u.alive && (u.stunTurns ?? 0) > 0)
+              .map((u) => u.alienId ?? 'grey')
+          : []
     };
     report.personnel = missionPersonnel(geo, report);
 
