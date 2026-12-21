@@ -15,7 +15,9 @@ export function ResultScreen() {
     <div className="relative flex h-full w-full items-center justify-center bg-ufo-deep ufo-grid-bg p-4">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(62,230,196,0.08),transparent_60%)]" />
       <div className="ufo-panel relative w-full max-w-[520px] p-5" data-testid="result-screen">
-        <div className="ufo-label">операция завершена</div>
+        <div className={`ufo-label ${report.campaignWon ? 'text-ufo-accent' : ''}`}>
+          {report.campaignWon ? 'кампания завершена' : 'операция завершена'}
+        </div>
         <h1 className={`mt-1 text-[26px] font-black tracking-[0.14em] ${win ? 'text-ufo-accent ufo-glow' : 'text-ufo-danger'}`}>
           {win ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ'}
         </h1>
@@ -47,6 +49,7 @@ export function ResultScreen() {
           {win
             ? 'Обломки изучены, техника пришельцев отправлена в лабораторию. Бойцы получили опыт, база — финансирование.'
             : 'Отряд потерян. Совет обороны требует ускорить исследования и усилить броню.'}
+          {report.campaignWon ? ' Королева улья уничтожена — вторжение остановлено.' : ''}
           {captives.length ? ' Пленного можно допросить в «Лаборатории».' : ''}
           {report.wounded?.length
             ? ` Раненые (${report.wounded.length}) выписаны в госпиталь на двое суток.`

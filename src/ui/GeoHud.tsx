@@ -306,6 +306,7 @@ export function GeoHud() {
             <MusicToggle />
             <span>миссий: {geo.stats.missions}</span>
             <span>побед: {geo.stats.wins}</span>
+            {geo.campaignWon && <span className="text-ufo-accent">кампания пройдена</span>}
             <span>НЛО сбито: {geo.stats.ufosDown}</span>
           </div>
         </footer>

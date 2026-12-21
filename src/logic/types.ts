@@ -125,6 +125,33 @@ export type BattleEvent =
   | { type: 'stun'; from: { x: number; y: number }; to: { x: number; y: number }; hit: boolean }
   | { type: 'pickup'; x: number; y: number; kind: PickupKind };
 
+export type MissionType =
+  | 'eliminate'
+  | 'recover'
+  | 'capture'
+  | 'defend'
+  | 'hack'
+  | 'rescue'
+  | 'escort'
+  | 'boss';
+
+/** Цель операции: считается по состоянию боя, а не отдельным счётчиком в UI. */
+export interface MissionObjective {
+  type: MissionType;
+  title: string;
+  desc: string;
+  goal: number;
+  progress: number;
+  /** Для обороны: сколько ходов осталось продержаться. */
+  turnsLeft?: number;
+  /** Точка интереса: терминал, пилот или зона эвакуации. */
+  point?: { x: number; y: number; r: number };
+  /** Зона, куда должен вернуться отряд (эскорт). */
+  zone?: { x: number; y: number; r: number };
+  /** Пришелец-цель для миссии с командиром. */
+  targetId?: string;
+}
+
 export interface BattleState {
   map: GameMap;
   units: BattleUnit[];
@@ -163,6 +190,8 @@ export interface BattleState {
   stunChanceBonus?: number;
   /** На сколько ходов выключается пришелец. */
   stunTurns?: number;
+  /** Цель операции: зачистка, сбор, захват, оборона, взлом, спасение, эскорт или командир. */
+  objective?: MissionObjective;
 }
 
 export interface Soldier {
@@ -267,6 +296,8 @@ export interface GeoState {
   squadIds?: string[];
   /** Пленные пришельцы на «Содержании»: id вида → количество. */
   captives?: Record<string, number>;
+  /** Королева уничтожена: кампания пройдена. */
+  campaignWon?: boolean;
 }
 
 export type Screen = 'menu' | 'geo' | 'battle' | 'result';
@@ -290,4 +321,6 @@ export interface BattleReport {
   captured?: Record<string, number>;
   /** Виды пришельцев, вынесенных с поля живыми: их оглушили и не добили. */
   capturedAliens?: string[];
+  /** Победа над королевой: кампания завершена. */
+  campaignWon?: boolean;
 }

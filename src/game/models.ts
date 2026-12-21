@@ -280,7 +280,7 @@ export function buildSoldier(armor = 0, accent = 0): UnitModel {
   };
 }
 
-export type AlienKind = 'grey' | 'brute' | 'runner' | 'spitter' | 'warden' | 'seer';
+export type AlienKind = 'grey' | 'brute' | 'runner' | 'spitter' | 'warden' | 'seer' | 'drone' | 'overseer' | 'queen';
 
 /** Внешний вид расы: масштаб, цвета и тип силуэта. */
 const ALIEN_LOOK: Record<AlienKind, { scale: number; skin: number; skinDark: number; under: number; armor: number; eye: number; heavy: boolean }> = {
@@ -289,7 +289,10 @@ const ALIEN_LOOK: Record<AlienKind, { scale: number; skin: number; skinDark: num
   runner: { scale: 0.95, skin: 0xa89a7a, skinDark: 0x8a7c5c, under: 0x4a4030, armor: 0x3a3020, eye: 0xffd166, heavy: false },
   spitter: { scale: 1.05, skin: 0x6f8f5a, skinDark: 0x557044, under: 0x2f3d26, armor: 0x3d4a2c, eye: 0xa6ff5c, heavy: false },
   warden: { scale: 1.35, skin: 0x7a6a72, skinDark: 0x5f5259, under: 0x2e2a33, armor: 0x5a4a62, eye: 0xc48bff, heavy: true },
-  seer: { scale: 1.1, skin: 0x9a8fb8, skinDark: 0x7d72a0, under: 0x332c44, armor: 0x4a3d6b, eye: 0xd9a6ff, heavy: false }
+  seer: { scale: 1.1, skin: 0x9a8fb8, skinDark: 0x7d72a0, under: 0x332c44, armor: 0x4a3d6b, eye: 0xd9a6ff, heavy: false },
+  drone: { scale: 0.72, skin: 0x7f8f9a, skinDark: 0x66747e, under: 0x2a343a, armor: 0x39474e, eye: 0xff7a4d, heavy: false },
+  overseer: { scale: 1.22, skin: 0x6f7d9a, skinDark: 0x56617a, under: 0x232a3a, armor: 0x3a4a6b, eye: 0xff4d6d, heavy: true },
+  queen: { scale: 1.6, skin: 0x5f4a6b, skinDark: 0x473650, under: 0x2a1d33, armor: 0x3d2a4a, eye: 0xff3d8a, heavy: true }
 };
 
 /** Пришелец: у каждой расы свой силуэт, масштаб и свечение. */

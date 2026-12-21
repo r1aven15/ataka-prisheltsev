@@ -1,6 +1,7 @@
 /** Единое состояние игры: экраны, геоскейп, бой, действия игрока. */
 import { create } from 'zustand';
 import { biomeForMission } from '../logic/biomes';
+import { bossFor, campaignComplete, missionFor } from '../logic/missions';
 import {
   MEDKIT_HEAL,
   MEDKIT_HEAL_IMPROVED,
@@ -18,6 +19,7 @@ import {
   reachableFor,
   reload as reloadLogic,
   selectUnit as selectUnitLogic,
+  tickObjective,
   setOverwatch,
   fireRocket,
   reviveUnit as reviveLogic,
@@ -485,12 +487,17 @@ export const useGame = create<GameStore>((set, get) => ({
     set({ screen: 'battle', battle: null, report: null, loading: true, squadPicker: null, geo: { ...geo, squadIds } });
     setTimeout(() => {
       const state = get();
+      const missionIndex = state.geo.stats.missions;
+      const missionType = missionFor(state.seed, missionIndex);
+      const alienIds = missionEnemies(state.geo);
+      if (missionType === 'boss') alienIds.push(bossFor(missionIndex));
       const battle = createBattle({
         seed: state.seed + state.geo.time,
         soldiers: squad,
-        alienIds: missionEnemies(state.geo),
+        alienIds,
         threat: threatLevel(state.geo),
-        biome: biomeForMission(state.seed, state.geo.stats.missions),
+        biome: biomeForMission(state.seed, missionIndex),
+        missionType,
         rosterBonus: rosterBonus(state.geo.completedResearch),
         medkitHeal: state.geo.completedResearch.includes('xeno_biology') ? MEDKIT_HEAL_IMPROVED : MEDKIT_HEAL,
         psiShield: state.geo.completedResearch.includes('psi_lab'),
@@ -692,6 +699,14 @@ export const useGame = create<GameStore>((set, get) => ({
     const { battle, alienDelayMs } = get();
     if (!battle || battle.phase === 'alien' || battle.outcome !== 'ongoing') return;
 
+    // Оборона тикает в конце хода игрока, даже если пришельцев ещё не видно.
+    tickObjective(battle);
+    if (battle.outcome !== 'ongoing') {
+      set({ battle: { ...battle } });
+      get().finishBattle();
+      return;
+    }
+
     // Пока пришельцы не замечены, ход пришельцев не запускается: идёт свободный поиск.
     if (!hasContact(battle)) {
       freeSearchTurn(battle);
@@ -821,6 +836,8 @@ export const useGame = create<GameStore>((set, get) => ({
           : []
     };
     report.personnel = missionPersonnel(geo, report);
+    const campaignWon = campaignComplete(battle);
+    if (campaignWon) report.campaignWon = true;
 
     const killMap: Record<string, number> = {};
     for (const unit of battle.units) {
@@ -832,11 +849,15 @@ export const useGame = create<GameStore>((set, get) => ({
     const deadIds = new Set(battle.units.filter((u) => u.faction === 'xcom' && !u.alive).map((u) => u.id));
     const nextGeo: GeoState = {
       ...applyBattleReport(geo, report, killMap),
-      soldiers: geo.soldiers.map((soldier) => (deadIds.has(soldier.id) ? { ...soldier, alive: false } : soldier))
+      soldiers: geo.soldiers.map((soldier) => (deadIds.has(soldier.id) ? { ...soldier, alive: false } : soldier)),
+      campaignWon: geo.campaignWon || campaignWon
     };
 
     set({ geo: nextGeo, battle, report, screen: 'result' });
     const staff = report.personnel;
+    if (campaignWon) {
+      get().pushToast('Королева улья уничтожена. Вторжение остановлено: кампания завершена.', 'good');
+    }
     if (staff && staff.scientists + staff.engineers > 0) {
       get().pushToast(`Штаб прислал подкрепление: учёных +${staff.scientists}, инженеров +${staff.engineers}.`, 'good');
     }

@@ -5,6 +5,7 @@ import { initialQuality } from '../game/quality';
 import { sfx } from '../game/sfx';
 import { GRENADE_RANGE, STUN_TU, pathFor, reachableFor, shotChance, stunChance } from '../logic/battle';
 import { BIOMES, WEATHER_NAMES } from '../logic/biomes';
+import { objectiveSummary } from '../logic/missions';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
@@ -439,6 +440,13 @@ export function BattleHud() {
             <Tag tone="accent" className="hidden whitespace-nowrap sm:inline-flex">
               {BIOMES[battle.map.biome].name} · {WEATHER_NAMES[battle.map.weather ?? 'clear']}
             </Tag>
+          )}
+          {battle.objective && (
+            <span data-testid="battle-objective" className="inline-flex">
+              <Tag tone={battle.objective.progress >= battle.objective.goal ? 'accent' : 'warn'} className="whitespace-nowrap">
+                {objectiveSummary(battle)}
+              </Tag>
+            </span>
           )}
           <Tag className="whitespace-nowrap">ход {battle.turn}</Tag>
           <Tag tone="danger" className="whitespace-nowrap">пришельцев: {aliensLeft}</Tag>

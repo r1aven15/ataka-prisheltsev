@@ -3,6 +3,7 @@ import { classById, explosiveMultiplier, healMultiplier } from './classes';
 import { coverAt, distance, idx, isWalkable, tileAt } from './grid';
 import { canSee, computeVisibility, hasLineOfSight } from './los';
 import { generateMap } from './mapgen';
+import { createObjective, objectiveComplete, refreshObjective } from './missions';
 import { pathTo, reachable, type PathPoint, type ReachMap } from './pathfinding';
 import { makeRng } from './rng';
 import { registry } from './registry';
@@ -11,6 +12,7 @@ import type {
   Biome,
   BattleUnit,
   GameMap,
+  MissionType,
   PickupKind,
   ShotResult,
   Soldier
@@ -64,6 +66,8 @@ export interface BattleOptions {
   stun?: { range?: number; chance?: number; turns?: number };
   /** Биом карты: лес, пустыня, город, арктика, порт или интерьер НЛО. */
   biome?: Biome;
+  /** Цель операции: зачистка, сбор, захват, оборона, взлом, спасение, эскорт или командир. */
+  missionType?: MissionType;
 }
 
 /** Угроза, при которой пришельцы воюют «как есть», без поправок. */
@@ -207,7 +211,17 @@ export function createBattle(options: BattleOptions): BattleState {
     stunChanceBonus: options.stun?.chance ?? 0,
     stunTurns: options.stun?.turns ?? STUN_TURNS,
     loot: {},
-    threat
+    threat,
+    objective: options.missionType
+      ? createObjective(
+          options.missionType,
+          map,
+          (() => {
+            const index = options.alienIds.findIndex((id) => id === 'overseer' || id === 'queen');
+            return index >= 0 ? `alien-${index + 1}` : undefined;
+          })()
+        )
+      : undefined
   };
 
   log(state, `Операция «${map.missionName}» началась. Отряд высадился, пришельцев: ${options.alienIds.length}.`);
@@ -820,28 +834,55 @@ export function fireRocket(state: BattleState, unitId: string, x: number, y: num
   return { ok: true, damage: total, radius: ROCKET_RADIUS };
 }
 
+function evacuateDowned(state: BattleState): number {
+  // Раненых выносят: победа в миссии означает эвакуацию, а не смерть на поле.
+  const downed = state.units.filter((u) => u.faction === 'xcom' && u.downed);
+  for (const unit of downed) {
+    unit.downed = false;
+    unit.alive = true;
+    unit.bleedOut = 0;
+    unit.hp = Math.max(1, Math.round(unit.maxHp * 0.25));
+    unit.tu = 0;
+    unit.medevaced = true;
+  }
+  if (downed.length) {
+    log(state, `Раненых эвакуировали: ${downed.map((u) => u.name).join(', ')}. Живы, но в госпиталь.`);
+  }
+  return downed.length;
+}
+
+function winBattle(state: BattleState, text: string): void {
+  evacuateDowned(state);
+  state.outcome = 'win';
+  log(state, text);
+}
+
+/** Успех по цели операции: тип миссии решает, что считать выполнением. */
+function objectiveWinText(state: BattleState): string {
+  const objective = state.objective!;
+  const stunned = aliveAliens(state).filter(isStunned).length;
+  const captives = stunned ? ` Пленных: ${stunned}.` : '';
+  if (objective.type === 'eliminate') {
+    return stunned
+      ? `Сопротивление подавлено. Оглушённые пришельцы (${stunned}) уходят в «Содержание» живыми.`
+      : 'Все пришельцы уничтожены. Операция завершена успешно.';
+  }
+  return `Задача выполнена: ${objective.title.toLowerCase()}.${captives}`;
+}
+
 export function checkOutcome(state: BattleState): boolean {
   if (state.outcome !== 'ongoing') return true;
-  if (activeAliens(state).length === 0) {
-    // Раненых выносят: победа в миссии означает эвакуацию, а не смерть на поле.
-    const downed = state.units.filter((u) => u.faction === 'xcom' && u.downed);
-    for (const unit of downed) {
-      unit.downed = false;
-      unit.alive = true;
-      unit.bleedOut = 0;
-      unit.hp = Math.max(1, Math.round(unit.maxHp * 0.25));
-      unit.tu = 0;
-      unit.medevaced = true;
+  if (state.objective) {
+    refreshObjective(state);
+    if (objectiveComplete(state)) {
+      winBattle(state, objectiveWinText(state));
+      return true;
     }
-    if (downed.length) {
-      log(state, `Раненых эвакуировали: ${downed.map((u) => u.name).join(', ')}. Живы, но в госпиталь.`);
-    }
-    const stunned = aliveAliens(state);
-    state.outcome = 'win';
-    log(
+  } else if (activeAliens(state).length === 0) {
+    winBattle(
       state,
-      stunned.length
-        ? `Сопротивление подавлено. Оглушённые пришельцы (${stunned.length}) уходят в «Содержание» живыми.`
+      aliveAliens(state).filter(isStunned).length
+        ? `Сопротивление подавлено. Оглушённые пришельцы (${aliveAliens(state).filter(isStunned).length}) уходят в «Содержание» живыми.`
         : 'Все пришельцы уничтожены. Операция завершена успешно.'
     );
     return true;
@@ -852,6 +893,20 @@ export function checkOutcome(state: BattleState): boolean {
     return true;
   }
   return false;
+}
+
+/** Ход обороны: вызывается в конце хода игрока, пока не подошла эвакуация. */
+export function tickObjective(state: BattleState): void {
+  const objective = state.objective;
+  if (state.outcome !== 'ongoing' || !objective || objective.type !== 'defend') return;
+  const left = Math.max(0, (objective.turnsLeft ?? 0) - 1);
+  objective.turnsLeft = left;
+  if (left > 0) {
+    log(state, `До эвакуации осталось ходов: ${left}.`);
+    return;
+  }
+  log(state, 'Эвакуация прибыла: периметр удержан.');
+  checkOutcome(state);
 }
 
 function bestTargetFor(state: BattleState, alien: BattleUnit): BattleUnit | null {
