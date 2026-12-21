@@ -136,6 +136,8 @@ export interface BattleState {
   contact: boolean;
   /** Страна, чьё задание выполняется. */
   countryId?: string;
+  /** Уровень угрозы, с которым собрана миссия: влияет на меткость и собранность пришельцев. */
+  threat?: number;
 }
 
 export interface Soldier {
@@ -251,4 +253,6 @@ export interface BattleReport {
   countryId?: string;
   /** Бойцы, вынесенные с поля боя ранеными: уходят в госпиталь. */
   wounded?: string[];
+  /** Подкрепление из штаба за операцию: учёные ускоряют исследования, инженеры — мастерскую. */
+  personnel?: { scientists: number; engineers: number };
 }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BattleView } from '../game/battleView';
 import { initialQuality } from '../game/quality';
 import { sfx } from '../game/sfx';
-import { pathFor, reachableFor, shotChance } from '../logic/battle';
+import { GRENADE_RANGE, pathFor, reachableFor, shotChance } from '../logic/battle';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
@@ -154,8 +154,11 @@ export function BattleHud() {
   const viewRef = useRef<BattleView | null>(null);
   const modeRef = useRef<Mode>('move');
   const battle = useGame((s) => s.battle);
-  const selectUnit = useGame((s) => s.selectUnit);
-  const nextSoldier = useGame((s) => s.nextSoldier);
+  const requestSelect = useGame((s) => s.requestSelect);
+  const requestNext = useGame((s) => s.requestNext);
+  const confirmSwitch = useGame((s) => s.confirmSwitch);
+  const cancelSwitch = useGame((s) => s.cancelSwitch);
+  const pendingSwitch = useGame((s) => s.pendingSwitch);
   const endTurn = useGame((s) => s.endTurn);
   const reloadWeapon = useGame((s) => s.reloadWeapon);
   const useMedkit = useGame((s) => s.useMedkit);
@@ -211,6 +214,12 @@ export function BattleHud() {
     }
   }, [battle]);
 
+  useEffect(() => {
+    if (!pendingSwitch) return;
+    const timer = setTimeout(() => cancelSwitch(), 6000);
+    return () => clearTimeout(timer);
+  }, [pendingSwitch, cancelSwitch]);
+
   const turnKey = battle ? `${battle.turn}:${battle.phase}` : 'none';
   const bannerTurn = useRef('none');
 
@@ -235,7 +244,9 @@ export function BattleHud() {
       if (!state.battle || state.screen !== 'battle') return;
       if (event.key === 'Tab') {
         event.preventDefault();
-        state.nextSoldier();
+        state.requestNext();
+      } else if (event.key === 'Escape') {
+        state.cancelSwitch();
       } else if (event.key === 'Enter') {
         event.preventDefault();
         void state.endTurn();
@@ -294,7 +305,7 @@ export function BattleHud() {
             state.reviveAt(id);
             return;
           }
-          state.selectUnit(id);
+          state.requestSelect(id);
           setMode('move');
         },
         onHover: (tile) => setHover(tile)
@@ -368,6 +379,8 @@ export function BattleHud() {
     ? downed.find((u) => Math.max(Math.abs(u.x - selected.x), Math.abs(u.y - selected.y)) <= 1)
     : undefined;
   const rockets = selected?.rockets ?? 0;
+  const currentUnit = battle.units.find((u) => u.id === battle.selectedId);
+  const switchTarget = pendingSwitch ? battle.units.find((u) => u.id === pendingSwitch) : undefined;
 
   const activate = (next: Mode) => setMode((current) => (current === next ? 'move' : next));
 
@@ -550,7 +563,7 @@ export function BattleHud() {
                 <div className="flex min-w-0 max-w-full basis-full items-center gap-1 sm:ml-auto sm:max-w-[46%] sm:basis-auto" data-testid="hud-squad-list">
                   <button
                     type="button"
-                    onClick={nextSoldier}
+                    onClick={requestNext}
                     disabled={battle.phase !== 'player'}
                     className="shrink-0 border border-ufo-accent/50 bg-ufo-accent/10 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.1em] text-ufo-accent disabled:border-ufo-line/50 disabled:bg-transparent disabled:text-ufo-dim"
                     data-testid="hud-next"
@@ -568,7 +581,7 @@ export function BattleHud() {
                             (window as unknown as { __BATTLE_VIEW__?: { focusUnit: (id: string) => void } }).__BATTLE_VIEW__?.focusUnit(unit.id);
                             return;
                           }
-                          selectUnit(unit.id);
+                          requestSelect(unit.id);
                         }}
                         className={`flex shrink-0 items-center gap-1 border px-1 py-0.5 ${
                           battle.selectedId === unit.id
@@ -651,7 +664,7 @@ export function BattleHud() {
                     disabled={battle.phase !== 'player' || !selected || selected.grenades <= 0}
                     onClick={() => activate('grenade')}
                     testId="hud-grenade"
-                    title="Осколочная граната: урон по площади, ломает ящики и бочки"
+                    title={`Осколочная граната: дальность ${GRENADE_RANGE} клеток, урон по площади, ломает ящики и бочки`}
                   >
                     оскол.{selected ? selected.grenades : 0}
                   </Btn>
@@ -661,7 +674,7 @@ export function BattleHud() {
                     disabled={battle.phase !== 'player' || !selected || (selected.incendiaries ?? 0) <= 0}
                     onClick={() => activate('grenade-inc')}
                     testId="hud-grenade-inc"
-                    title="Зажигательная граната: поджигает траву и землю на 4 хода"
+                    title={`Зажигательная граната: дальность ${GRENADE_RANGE} клеток, огонь на 4 хода`}
                   >
                     зажиг.{selected?.incendiaries ?? 0}
                   </Btn>
@@ -717,6 +730,24 @@ export function BattleHud() {
         </footer>
       </div>
 
+      {pendingSwitch && switchTarget && currentUnit && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+120px)] z-40 flex justify-center px-2" data-testid="hud-switch-confirm">
+          <div className="pointer-events-auto flex max-w-[420px] flex-wrap items-center justify-center gap-2 border border-ufo-accent/70 bg-ufo-deep/95 px-3 py-2 shadow-lg backdrop-blur-sm">
+            <span className="text-[11px] leading-snug text-ufo-text">
+              У {currentUnit.name.split(' ')[0]} осталось {currentUnit.tu} TU. Передать ход {switchTarget.name.split(' ')[0]}?
+            </span>
+            <span className="flex gap-1">
+              <Btn className="!min-h-[30px] !px-2 !text-[10px]" variant="accent" onClick={confirmSwitch} testId="hud-switch-yes">
+                да
+              </Btn>
+              <Btn className="!min-h-[30px] !px-2 !text-[10px]" onClick={cancelSwitch} testId="hud-confirm-cancel">
+                остаться
+              </Btn>
+            </span>
+          </div>
+        </div>
+      )}
+
       {confirm && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+120px)] z-40 flex justify-center px-2" data-testid="hud-confirm">
           <div className="pointer-events-auto flex max-w-[420px] flex-wrap items-center justify-center gap-2 border border-ufo-warm/70 bg-ufo-deep/95 px-3 py-2 shadow-lg backdrop-blur-sm">
@@ -771,7 +802,7 @@ export function BattleHud() {
                       key={unit.id}
                       type="button"
                       onClick={() => {
-                        selectUnit(unit.id);
+                        requestSelect(unit.id);
                         setPanel(null);
                       }}
                       className="flex w-full items-center gap-2 border border-ufo-line/60 bg-black/25 px-2 py-1.5 text-left"

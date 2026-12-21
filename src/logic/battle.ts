@@ -40,7 +40,15 @@ export interface BattleOptions {
   alienIds: string[];
   map?: GameMap;
   missionName?: string;
+  /**
+   * Уровень угрозы (0 — первый месяц, 2 — середина игры, 5 — развитая база).
+   * Пришельцы слабее в начале и злее к финалу: меткость, реакция, здоровье и собранность ИИ.
+   */
+  threat?: number;
 }
+
+/** Угроза, при которой пришельцы воюют «как есть», без поправок. */
+export const BASE_THREAT = 2;
 
 export function createBattle(options: BattleOptions): BattleState {
   const map = options.map ?? generateMap({ seed: options.seed, missionName: options.missionName });
@@ -87,6 +95,13 @@ export function createBattle(options: BattleOptions): BattleState {
     });
   });
 
+  const threat = options.threat ?? BASE_THREAT;
+  // Новички промахиваются и медленно соображают: база качает их вместе с прогрессом игрока.
+  const skill = threat - BASE_THREAT;
+  const scale = (value: number, perLevel: number, min: number, max: number) =>
+    Math.round(Math.min(max, Math.max(min, value + skill * perLevel)));
+  const alienHp = (value: number) => Math.max(8, Math.round(value * (1 + skill * 0.09)));
+
   options.alienIds.forEach((alienId, i) => {
     const alien = registry.alien(alienId);
     const point = map.alienSpawn[i % map.alienSpawn.length];
@@ -98,15 +113,15 @@ export function createBattle(options: BattleOptions): BattleState {
       alienId: alien.id,
       x: point.x,
       y: point.y,
-      hp: alien.hp,
-      maxHp: alien.hp,
+      hp: alienHp(alien.hp),
+      maxHp: alienHp(alien.hp),
       tu: alien.tu,
       maxTu: alien.tu,
       energy: 100,
       maxEnergy: 100,
       morale: 100,
-      aim: alien.aim,
-      reaction: alien.reaction,
+      aim: scale(alien.aim, 5, 20, 95),
+      reaction: scale(alien.reaction, 3, 8, 90),
       armor: alien.armor,
       weaponId: weapon.id,
       ammo: weapon.ammo,
@@ -137,7 +152,8 @@ export function createBattle(options: BattleOptions): BattleState {
     events: [],
     pickups: map.pickups.map((pickup, index) => ({ id: `p-${index}`, x: pickup.x, y: pickup.y, kind: pickup.kind, taken: false })),
     contact: false,
-    loot: {}
+    loot: {},
+    threat
   };
 
   log(state, `Операция «${map.missionName}» началась. Отряд высадился, пришельцев: ${options.alienIds.length}.`);
@@ -468,7 +484,12 @@ export interface GrenadeResult {
   damage: number;
   radius: number;
   kind: GrenadeKind;
+  /** Почему бросок не вышел: показываем в подсказке вместо общей фразы. */
+  reason?: string;
 }
+
+/** Дальность броска: на восьми клетках граната не долетала до пришельцев за укрытием. */
+export const GRENADE_RANGE = 12;
 
 export type GrenadeKind = 'frag' | 'incendiary';
 
@@ -479,7 +500,9 @@ export function throwGrenade(state: BattleState, unitId: string, x: number, y: n
   const stock = kind === 'frag' ? unit.grenades : (unit.incendiaries ?? 0);
   if (stock <= 0) return { ok: false, damage: 0, radius: 0, kind };
   const dist = distance(unit.x, unit.y, x, y);
-  if (dist > 8) return { ok: false, damage: 0, radius: 0, kind };
+  if (dist > GRENADE_RANGE) {
+    return { ok: false, damage: 0, radius: 0, kind, reason: `до цели ${dist} клеток, бросок — ${GRENADE_RANGE}` };
+  }
 
   if (kind === 'frag') unit.grenades -= 1;
   else unit.incendiaries = stock - 1;
@@ -779,6 +802,16 @@ function alienActCore(state: BattleState, alien: BattleUnit) {
 
 function alienAct(state: BattleState, alien: BattleUnit) {
   const shotsBefore = alien.shots;
+  // На низкой угрозе пришельцы неопытны: часть ходов уходит на осмотр вместо атаки.
+  const slack = (state.threat ?? BASE_THREAT) <= 0 ? 0.35 : (state.threat ?? BASE_THREAT) === 1 ? 0.18 : 0;
+  if (slack > 0) {
+    const rng = makeRng(state.seed + state.turn * 131 + alien.x * 17 + alien.y * 11);
+    if (rng.next() < slack) {
+      log(state, `${alien.name} медлит: не разобрался, откуда стреляют.`);
+      maybeOverwatch(state, alien, false);
+      return;
+    }
+  }
   alienActCore(state, alien);
   maybeOverwatch(state, alien, alien.shots > shotsBefore);
 }

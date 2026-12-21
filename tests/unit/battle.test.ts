@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   aliveAliens,
   aliveSquad,
+  alienTurnStep,
+  beginAlienTurn,
   canShoot,
   checkOutcome,
   createBattle,
   endTurn,
+  finishAlienTurn,
+  GRENADE_RANGE,
   moveUnit,
   pathFor,
   reachableFor,
@@ -356,5 +360,75 @@ describe('баланс: броня и аптечка', () => {
     const ids = availableWeapons(geo.completedResearch).map((w) => w.id);
     expect(ids).not.toContain('alien_pistol');
     expect(ids).not.toContain('alien_rifle');
+  });
+});
+
+describe('дальность гранат', () => {
+  const prepare = () => {
+    const battle = makeBattle(7);
+    const unit = battle.units.find((u) => u.faction === 'xcom')!;
+    unit.x = 20;
+    unit.y = 20;
+    unit.tu = unit.maxTu;
+    unit.grenades = 3;
+    unit.incendiaries = 2;
+    return { battle, unit };
+  };
+
+  it('долетает до цели в 12 клетках', () => {
+    const { battle, unit } = prepare();
+    const result = throwGrenade(battle, unit.id, unit.x + GRENADE_RANGE, unit.y);
+    expect(result.ok).toBe(true);
+    expect(unit.grenades).toBe(2);
+    expect(unit.tu).toBe(unit.maxTu - 50);
+  });
+
+  it('на 13 клетках отказывает и объясняет дистанцию', () => {
+    const { battle, unit } = prepare();
+    const result = throwGrenade(battle, unit.id, unit.x + GRENADE_RANGE + 1, unit.y);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain(String(GRENADE_RANGE));
+    expect(unit.grenades).toBe(3);
+  });
+});
+
+describe('угроза пришельцев', () => {
+  const alienOf = (threat: number) => {
+    const geo = createGeo(5);
+    const battle = createBattle({ seed: 5, soldiers: geo.soldiers.slice(0, 2), alienIds: ['grey'], threat });
+    return { battle, alien: battle.units.find((u) => u.faction === 'alien')! };
+  };
+
+  it('запоминает уровень угрозы в состоянии боя', () => {
+    expect(alienOf(4).battle.threat).toBe(4);
+    expect(makeBattle().threat).toBe(2);
+  });
+
+  it('на старте пришельцы слабее, к финалу — злее', () => {
+    const low = alienOf(0).alien;
+    const base = alienOf(2).alien;
+    const high = alienOf(5).alien;
+    expect(low.aim).toBeLessThan(base.aim);
+    expect(high.aim).toBeGreaterThan(base.aim);
+    expect(low.maxHp).toBeLessThan(base.maxHp);
+    expect(high.maxHp).toBeGreaterThan(base.maxHp);
+    expect(low.reaction).toBeLessThan(base.reaction);
+  });
+
+  it('на нулевой угрозе пришельцы иногда медлят вместо атаки', () => {
+    let idles = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const geo = createGeo(seed);
+      const battle = createBattle({ seed, soldiers: geo.soldiers.slice(0, 4), alienIds: ['grey', 'grey'], threat: 0 });
+      for (let turn = 0; turn < 8 && battle.outcome === 'ongoing'; turn++) {
+        beginAlienTurn(battle);
+        while (alienTurnStep(battle)) {
+          /* пришельцы ходят по одному */
+        }
+        finishAlienTurn(battle);
+      }
+      idles += battle.log.filter((line) => line.includes('медлит')).length;
+    }
+    expect(idles).toBeGreaterThan(0);
   });
 });

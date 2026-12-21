@@ -38,7 +38,9 @@ import {
   buyUpgrade as buyUpgradeLogic,
   launchSatellite as launchSatelliteLogic,
   missionEnemies,
+  missionPersonnel,
   startResearch,
+  threatLevel,
   updateSoldier
 } from '../logic/geoscape';
 import { addItem, autoEquip, loadoutInfo, removeItem, setArmor, setWeapon } from '../logic/loadout';
@@ -61,6 +63,8 @@ interface GameStore {
   report: BattleReport | null;
   toasts: Toast[];
   loadoutSoldierId: string | null;
+  /** Боец, на которого просят переключиться: у текущего ещё остались TU. */
+  pendingSwitch: string | null;
   seed: number;
   /** Пауза между действиями пришельцев (мс), чтобы игрок видел ход ИИ. */
   alienDelayMs: number;
@@ -98,6 +102,11 @@ interface GameStore {
   marketSellItem: (id: string) => void;
   toggleOverwatch: () => void;
   selectUnit: (id: string) => void;
+  /** Смена бойца через интерфейс: если у текущего остались TU, сначала спрашиваем подтверждение. */
+  requestSelect: (id: string) => void;
+  requestNext: () => void;
+  confirmSwitch: () => void;
+  cancelSwitch: () => void;
   nextSoldier: () => void;
   moveTo: (x: number, y: number) => void;
   shootAt: (targetId: string, mode: 'snap' | 'aimed') => void;
@@ -119,6 +128,9 @@ interface GameStore {
 }
 
 const initialGeo = createGeo(1);
+
+/** Минимум TU, при котором смена бойца спрашивает подтверждение: меньше — уже нечем действовать. */
+export const SWITCH_CONFIRM_TU = 20;
 
 let toastId = 0;
 
@@ -171,6 +183,7 @@ export const useGame = create<GameStore>((set, get) => ({
   report: null,
   toasts: [],
   loadoutSoldierId: null,
+  pendingSwitch: null,
   seed: 1,
   alienDelayMs: 420,
   loading: false,
@@ -380,6 +393,7 @@ export const useGame = create<GameStore>((set, get) => ({
         seed: state.seed + state.geo.time,
         soldiers: squad,
         alienIds: missionEnemies(state.geo),
+        threat: threatLevel(state.geo),
         missionName: country
           ? `Задание командного центра: ${country.name}`
           : state.geo.ufo?.crashed
@@ -399,6 +413,38 @@ export const useGame = create<GameStore>((set, get) => ({
     selectUnitLogic(battle, id);
     set({ battle: { ...battle, events: [] } });
   },
+
+  requestSelect: (id) => {
+    const { battle } = get();
+    if (!battle || battle.phase !== 'player') return;
+    const current = battle.units.find((u) => u.id === battle.selectedId);
+    const target = battle.units.find((u) => u.id === id);
+    if (!target || target.faction !== 'xcom' || !target.alive || target.downed) return;
+    if (current && current.id !== id && current.faction === 'xcom' && current.alive && current.tu >= SWITCH_CONFIRM_TU) {
+      set({ pendingSwitch: id });
+      return;
+    }
+    get().selectUnit(id);
+  },
+
+  requestNext: () => {
+    const { battle } = get();
+    if (!battle || battle.phase !== 'player') return;
+    const squad = battle.units.filter((u) => u.faction === 'xcom' && u.alive);
+    if (squad.length < 2) return;
+    const currentIndex = squad.findIndex((u) => u.id === battle.selectedId);
+    const ordered = [...squad.slice(currentIndex + 1), ...squad.slice(0, currentIndex + 1)];
+    const next = ordered.find((u) => u.tu > 0 && u.id !== battle.selectedId) ?? ordered.find((u) => u.id !== battle.selectedId);
+    if (next) get().requestSelect(next.id);
+  },
+
+  confirmSwitch: () => {
+    const id = get().pendingSwitch;
+    set({ pendingSwitch: null });
+    if (id) get().selectUnit(id);
+  },
+
+  cancelSwitch: () => set({ pendingSwitch: null }),
 
   nextSoldier: () => {
     const { battle } = get();
@@ -456,9 +502,11 @@ export const useGame = create<GameStore>((set, get) => ({
     battle.contact = hasContact(battle);
     if (!result.ok) {
       get().pushToast(
-        kind === 'incendiary'
-          ? 'Зажигательная недоступна: нет заряда, мало TU или слишком далеко.'
-          : 'Граната недоступна: нет заряда, мало TU или слишком далеко.',
+        result.reason
+          ? `Бросок не вышел: ${result.reason}.`
+          : kind === 'incendiary'
+            ? 'Зажигательная недоступна: нет заряда или мало TU.'
+            : 'Граната недоступна: нет заряда или мало TU.',
         'warn'
       );
       return;
@@ -643,6 +691,7 @@ export const useGame = create<GameStore>((set, get) => ({
       loot: battleLoot(battle),
       countryId: battle.countryId
     };
+    report.personnel = missionPersonnel(geo, report);
 
     const killMap: Record<string, number> = {};
     for (const unit of battle.units) {
@@ -658,6 +707,10 @@ export const useGame = create<GameStore>((set, get) => ({
     };
 
     set({ geo: nextGeo, battle, report, screen: 'result' });
+    const staff = report.personnel;
+    if (staff && staff.scientists + staff.engineers > 0) {
+      get().pushToast(`Штаб прислал подкрепление: учёных +${staff.scientists}, инженеров +${staff.engineers}.`, 'good');
+    }
     saveGame(nextGeo, null);
   },
 

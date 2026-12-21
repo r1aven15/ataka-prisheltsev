@@ -1,7 +1,7 @@
 /** Окна поверх карты: исследования, личный состав, рюкзак, досье, корабль, журнал. */
 import { useState } from 'react';
 import { registry } from '../logic/registry';
-import { availableResearch, researchBlocker } from '../logic/geoscape';
+import { availableResearch, researchBlocker, researchEta } from '../logic/geoscape';
 import { loadoutInfo } from '../logic/loadout';
 import { xpToNext } from '../logic/ranks';
 import { useGame } from '../store/gameStore';
@@ -13,6 +13,7 @@ export function ResearchPanel({ onClose }: { onClose: () => void }) {
   const available = availableResearch(geo);
   const locked = registry.get().research.filter((node) => !available.includes(node) && !geo.completedResearch.includes(node.id));
   const current = geo.research ? registry.researchNode(geo.research.id) : null;
+  const eta = researchEta(geo);
 
   return (
     <Panel title="Исследования" subtitle={`учёных: ${geo.scientists}`} onClose={onClose} testId="panel-research" className="h-full">
@@ -25,6 +26,9 @@ export function ResearchPanel({ onClose }: { onClose: () => void }) {
           <div className="mt-2">
             <Bar label="Прогресс" value={geo.research!.progress} max={current.cost} />
           </div>
+          <p className="mt-1 font-mono text-[10px] text-ufo-dim" data-testid="research-eta">
+            {eta === null ? 'нужны учёные' : `осталось ~${eta} игровых минут`}
+          </p>
         </div>
       )}
       {geo.completedResearch.length > 0 && (
