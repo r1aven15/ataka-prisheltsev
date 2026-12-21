@@ -16,7 +16,7 @@ import {
   squadCapacity,
   squadForMission
 } from '../../src/logic/geoscape';
-import type { GeoState } from '../../src/logic/types';
+import type { BattleReport, GeoState } from '../../src/logic/types';
 
 const geoWith = (patch: Partial<GeoState> = {}): GeoState => ({ ...createGeo(7, 'норма'), ...patch });
 
@@ -153,10 +153,12 @@ describe('лаборатория и пленные', () => {
 
   it('после победы пленный появляется в «Содержании» и в журнале', () => {
     const geo = geoWith();
-    const report = { outcome: 'win' as const, missionName: 'шоссе', kills: 4, losses: 0, turns: 8, salvage: 120 };
+    const report: BattleReport = { outcome: 'win', missionName: 'шоссе', kills: 4, losses: 0, turns: 8, salvage: 120 };
     const after = applyBattleReport(geo, report, {});
     const held = Object.values(after.captives ?? {}).reduce((sum, n) => sum + n, 0);
     expect(held).toBe(1);
+    // Отчёт несёт пленного на экран результатов.
+    expect(Object.values(report.captured ?? {}).reduce<number>((sum, n) => sum + n, 0)).toBe(1);
     expect(after.log.some((line) => line.includes('Содержание'))).toBe(true);
   });
 });
