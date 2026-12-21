@@ -138,6 +138,10 @@ export interface BattleState {
   countryId?: string;
   /** Уровень угрозы, с которым собрана миссия: влияет на меткость и собранность пришельцев. */
   threat?: number;
+  /** Сколько HP восстанавливает аптечка: растёт после «Ксенобиологии». */
+  medkitHeal?: number;
+  /** Изучена пси-защита: пси-удары Серых бьют по морали вдвое слабее. */
+  psiShield?: boolean;
 }
 
 export interface Soldier {

@@ -141,10 +141,10 @@ describe('снаряжение', () => {
     );
   });
 
-  it('автоснаряжение ставит лучшее доступное оружие', () => {
-    const soldier = autoEquip(createGeo(1).soldiers[0], ['laser']);
-    const weapons = availableWeapons(['laser']);
-    expect(weapons.some((weapon) => weapon.id === soldier.weaponId)).toBe(true);
+  it('автоснаряжение ставит лазер со склада после «Лазерной оптики»', () => {
+    const soldier = autoEquip(createGeo(1).soldiers[0], ['laser_theory'], { laser: 1 });
+    expect(soldier.weaponId).toBe('laser');
+    expect(availableWeapons(['laser_theory'], { laser: 1 }).some((weapon) => weapon.id === 'laser')).toBe(true);
   });
 
   it('смена оружия не превышает грузоподъёмность', () => {

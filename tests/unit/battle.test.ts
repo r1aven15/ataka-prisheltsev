@@ -10,6 +10,8 @@ import {
   endTurn,
   finishAlienTurn,
   GRENADE_RANGE,
+  MEDKIT_HEAL,
+  MEDKIT_HEAL_IMPROVED,
   moveUnit,
   pathFor,
   reachableFor,
@@ -353,6 +355,47 @@ describe('баланс: броня и аптечка', () => {
     expect(useMedkit(battle, soldier.id)).toBe(true);
     expect(soldier.tu).toBe(40);
     expect(soldier.hp).toBeGreaterThan(soldier.maxHp - 20);
+  });
+
+  it('«Ксенобиология» усиливает аптечку до 40 HP', () => {
+    const geo = createGeo(7);
+    const battle = createBattle({
+      seed: 7,
+      soldiers: geo.soldiers.slice(0, 2),
+      alienIds: ['grey'],
+      medkitHeal: MEDKIT_HEAL_IMPROVED
+    });
+    const soldier = aliveSquad(battle)[0];
+    soldier.medkits = 1;
+    soldier.maxHp = 120;
+    soldier.hp = 60;
+    const before = soldier.hp;
+    expect(useMedkit(battle, soldier.id)).toBe(true);
+    expect(soldier.hp - before).toBe(MEDKIT_HEAL_IMPROVED);
+    expect(MEDKIT_HEAL_IMPROVED).toBeGreaterThan(MEDKIT_HEAL);
+  });
+
+  it('пси-защита вдвое снижает потерю морали от Серых', () => {
+    const pressure = (psiShield: boolean) => {
+      for (let seed = 1; seed <= 30; seed++) {
+        const geo = createGeo(seed);
+        const battle = createBattle({ seed, soldiers: geo.soldiers.slice(0, 4), alienIds: ['grey', 'grey'], psiShield });
+        for (let turn = 0; turn < 6 && battle.outcome === 'ongoing'; turn++) {
+          beginAlienTurn(battle);
+          while (alienTurnStep(battle)) {
+            /* пришельцы ходят по одному */
+          }
+          finishAlienTurn(battle);
+          const line = battle.log.find((entry) => entry.includes('давит на разум'));
+          if (line) return line;
+        }
+      }
+      return null;
+    };
+    const plain = pressure(false);
+    const shielded = pressure(true);
+    expect(plain).toContain('-18');
+    expect(shielded).toContain('-9');
   });
 
   it('оружие пришельцев не попадает в арсенал базы', () => {

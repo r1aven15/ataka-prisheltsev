@@ -65,6 +65,11 @@ export function marketCatalog(geo: GeoState): MarketEntry[] {
     });
   }
 
+  const unlocked = (id: string) => {
+    const nodes = registry.get().research.filter((node) => node.unlocks.includes(id));
+    return nodes.length === 0 || nodes.some((node) => geo.completedResearch.includes(node.id));
+  };
+
   for (const item of registry.get().items) {
     entries.push({
       id: item.id,
@@ -75,14 +80,10 @@ export function marketCatalog(geo: GeoState): MarketEntry[] {
       storageKey: item.id,
       description: item.desc,
       canSell: (storage[item.id] ?? 0) > 0,
-      canBuy: true
+      // Спутник продаётся только после «Орбитальных спутников»; трофеи (цена 0) не покупаются.
+      canBuy: item.cost > 0 && unlocked(item.id)
     });
   }
-
-  const unlocked = (id: string) => {
-    const nodes = registry.get().research.filter((node) => node.unlocks.includes(id));
-    return nodes.length === 0 || nodes.some((node) => geo.completedResearch.includes(node.id));
-  };
 
   for (const weapon of registry.get().weapons) {
     const known = unlocked(weapon.id);

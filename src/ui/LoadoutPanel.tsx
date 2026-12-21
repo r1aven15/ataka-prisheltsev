@@ -1,6 +1,6 @@
 /** Рюкзак: человечек в центре, оружие слева, снаряжение справа — всё выбирается кликом по картинке. */
 import { registry } from '../logic/registry';
-import { availableArmor, availableItems, availableWeapons, itemCount, loadoutInfo } from '../logic/loadout';
+import { availableArmor, availableItems, availableWeapons, itemCount, loadoutInfo, stockOf } from '../logic/loadout';
 import { useGame } from '../store/gameStore';
 import { Bar, Panel } from './common';
 import { ItemIcon, SoldierSilhouette, WeaponIcon } from './weaponIcons';
@@ -21,8 +21,8 @@ export function LoadoutPanel({ soldierId, onClose }: { soldierId: string; onClos
     );
   }
 
-  const weapons = availableWeapons(geo.completedResearch);
-  const armorList = availableArmor(geo.completedResearch);
+  const weapons = availableWeapons(geo.completedResearch, geo.storage);
+  const armorList = availableArmor(geo.completedResearch, geo.storage);
   const salvage = /^(alien_alloy|elerium|ufo_power|weapon_fragment|corpse_|satellite)/;
   const items = availableItems(geo.completedResearch).filter(
     (item) => item.weight > 0 && !salvage.test(item.id) && (item.id !== 'rocket' || soldier.weaponId === 'rocket')
@@ -44,16 +44,23 @@ export function LoadoutPanel({ soldierId, onClose }: { soldierId: string; onClos
           <div className="ufo-label mb-1">Оружие</div>
           {weapons.map((w) => {
             const active = soldier.weaponId === w.id;
+            const stock = stockOf(geo.storage, w.id);
+            const fromStock = w.tier >= 2;
+            const empty = fromStock && stock === 0 && !active;
             return (
               <button
                 key={w.id}
                 type="button"
                 onClick={() => changeWeapon(soldier.id, w.id)}
                 className={`flex w-full items-center gap-2 border px-1.5 py-1 text-left ${
-                  active ? 'border-ufo-accent bg-ufo-accent/10 text-ufo-accent' : 'border-ufo-line/60 text-ufo-text/85 hover:border-ufo-accent/60'
+                  active
+                    ? 'border-ufo-accent bg-ufo-accent/10 text-ufo-accent'
+                    : empty
+                      ? 'border-ufo-line/40 text-ufo-text/45 hover:border-ufo-warm/60'
+                      : 'border-ufo-line/60 text-ufo-text/85 hover:border-ufo-accent/60'
                 }`}
                 data-testid={`loadout-weapon-${w.id}`}
-                title={w.desc}
+                title={empty ? `На складе нет «${w.name}»` : w.desc}
               >
                 <WeaponIcon id={w.id} className="h-7 w-14 shrink-0" />
                 <span className="min-w-0 flex-1">
@@ -62,7 +69,16 @@ export function LoadoutPanel({ soldierId, onClose }: { soldierId: string; onClos
                     {w.damage} урон · {w.ammo} патр. · {w.weight} кг
                   </span>
                 </span>
-                {active && <span className="shrink-0 font-mono text-[9px]">в руках</span>}
+                {active ? (
+                  <span className="shrink-0 font-mono text-[9px]">в руках</span>
+                ) : fromStock ? (
+                  <span
+                    className={`shrink-0 font-mono text-[9px] ${empty ? 'text-ufo-warm' : 'text-ufo-accent'}`}
+                    data-testid={`loadout-weapon-stock-${w.id}`}
+                  >
+                    {empty ? 'нет на складе' : `склад ${stock}`}
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -85,20 +101,29 @@ export function LoadoutPanel({ soldierId, onClose }: { soldierId: string; onClos
             />
           </div>
           <div className="mt-2 flex w-full flex-wrap justify-center gap-1">
-            {armorList.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => changeArmor(soldier.id, a.id)}
-                className={`border px-1.5 py-0.5 text-[9px] ${
-                  soldier.armorId === a.id ? 'border-ufo-accent bg-ufo-accent/10 text-ufo-accent' : 'border-ufo-line/60 text-ufo-text/80'
-                }`}
-                data-testid={`loadout-armor-${a.id}`}
-                title={`${a.name}: защита ${a.armor}, ${a.weight} кг`}
-              >
-                {a.name}
-              </button>
-            ))}
+            {armorList.map((a) => {
+              const stock = stockOf(geo.storage, a.id);
+              const empty = a.tier >= 2 && stock === 0 && soldier.armorId !== a.id;
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => changeArmor(soldier.id, a.id)}
+                  className={`border px-1.5 py-0.5 text-[9px] ${
+                    soldier.armorId === a.id
+                      ? 'border-ufo-accent bg-ufo-accent/10 text-ufo-accent'
+                      : empty
+                        ? 'border-ufo-line/40 text-ufo-text/45'
+                        : 'border-ufo-line/60 text-ufo-text/80'
+                  }`}
+                  data-testid={`loadout-armor-${a.id}`}
+                  title={empty ? `На складе нет «${a.name}»` : `${a.name}: защита ${a.armor}, ${a.weight} кг`}
+                >
+                  {a.name}
+                  {a.tier >= 2 && <span className="ml-1 font-mono text-[8px] text-ufo-dim">{empty ? '0' : stock}</span>}
+                </button>
+              );
+            })}
           </div>
           <div className="mt-2 grid w-full grid-cols-2 gap-x-2 border-t border-ufo-line/40 pt-1 font-mono text-[9px] text-ufo-dim">
             <span>меткость</span>
