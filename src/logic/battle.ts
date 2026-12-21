@@ -45,10 +45,17 @@ export interface BattleOptions {
    * Пришельцы слабее в начале и злее к финалу: меткость, реакция, здоровье и собранность ИИ.
    */
   threat?: number;
+  /** «Ксенобиология»: усиленные стимуляторы в аптечке лечат больше. */
+  medkitHeal?: number;
+  /** «Пси-лаборатория»: пси-удар Серых вдвое слабее по морали. */
+  psiShield?: boolean;
 }
 
 /** Угроза, при которой пришельцы воюют «как есть», без поправок. */
 export const BASE_THREAT = 2;
+
+/** Потеря морали от пси-удара Серого без пси-защиты. */
+export const PSI_MORALE_LOSS = 18;
 
 export function createBattle(options: BattleOptions): BattleState {
   const map = options.map ?? generateMap({ seed: options.seed, missionName: options.missionName });
@@ -63,7 +70,8 @@ export function createBattle(options: BattleOptions): BattleState {
     const incendiaries = soldier.items.find((it) => it.itemId === 'grenade_inc')?.count ?? 0;
     const medkits = soldier.items.find((it) => it.itemId === 'medkit')?.count ?? 0;
     // Тяжёлому оружию ракетница положена по штату, остальным — только из рюкзака.
-    const rockets = (weapon.id === 'heavy' ? 2 : 0) + (soldier.items.find((it) => it.itemId === 'rocket')?.count ?? 0);
+    const heavySupport = weapon.id === 'heavy' || weapon.id === 'heavy_plasma';
+    const rockets = (heavySupport ? 2 : 0) + (soldier.items.find((it) => it.itemId === 'rocket')?.count ?? 0);
     units.push({
       id: soldier.id,
       name: soldier.name,
@@ -152,6 +160,8 @@ export function createBattle(options: BattleOptions): BattleState {
     events: [],
     pickups: map.pickups.map((pickup, index) => ({ id: `p-${index}`, x: pickup.x, y: pickup.y, kind: pickup.kind, taken: false })),
     contact: false,
+    medkitHeal: options.medkitHeal ?? MEDKIT_HEAL,
+    psiShield: options.psiShield ?? false,
     loot: {},
     threat
   };
@@ -468,14 +478,19 @@ export function reload(state: BattleState, unitId: string): boolean {
   return true;
 }
 
+/** Сколько лечит штатная аптечка и усиленная «Ксенобиологией». */
+export const MEDKIT_HEAL = 25;
+export const MEDKIT_HEAL_IMPROVED = 40;
+
 export function useMedkit(state: BattleState, unitId: string): boolean {
   const unit = state.units.find((u) => u.id === unitId);
   // Аптечка не тратит очки действия: лечиться можно и после выстрела.
   if (!unit || unit.medkits <= 0 || unit.hp >= unit.maxHp) return false;
+  const heal = state.medkitHeal ?? MEDKIT_HEAL;
   unit.medkits -= 1;
-  unit.hp = Math.min(unit.maxHp, unit.hp + 25);
+  unit.hp = Math.min(unit.maxHp, unit.hp + heal);
   state.events.push({ type: 'heal', x: unit.x, y: unit.y });
-  log(state, `${unit.name}: аптечка — восстановлено 25 HP.`);
+  log(state, `${unit.name}: аптечка — восстановлено ${heal} HP.`);
   return true;
 }
 
@@ -739,13 +754,14 @@ function alienActCore(state: BattleState, alien: BattleUnit) {
       const psionic = registry.alien(alien.alienId ?? 'grey').psionic;
       if (psionic && alien.tu >= 30 && alien.hp > alien.maxHp * 0.4) {
         alien.tu -= 30;
-        target.morale = Math.max(0, target.morale - 18);
+        const pressure = state.psiShield ? Math.round(PSI_MORALE_LOSS / 2) : PSI_MORALE_LOSS;
+        target.morale = Math.max(0, target.morale - pressure);
         state.events.push({
           type: 'psionic',
           from: { x: alien.x, y: alien.y },
           to: { x: target.x, y: target.y }
         });
-        log(state, `${alien.name} давит на разум: ${target.name} теряет мораль (-18).`);
+        log(state, `${alien.name} давит на разум: ${target.name} теряет мораль (-${pressure}).`);
       }
       if (alien.tu >= weapon.tuShot && distance(alien.x, alien.y, target.x, target.y) <= weapon.range) {
         shoot(state, alien.id, target.id, 'aimed', true);

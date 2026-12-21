@@ -1,6 +1,8 @@
 /** Единое состояние игры: экраны, геоскейп, бой, действия игрока. */
 import { create } from 'zustand';
 import {
+  MEDKIT_HEAL,
+  MEDKIT_HEAL_IMPROVED,
   battleLoot,
   battleSalvage,
   checkOutcome,
@@ -43,7 +45,7 @@ import {
   threatLevel,
   updateSoldier
 } from '../logic/geoscape';
-import { addItem, autoEquip, loadoutInfo, removeItem, setArmor, setWeapon } from '../logic/loadout';
+import { addItem, autoEquip, equipArmor, equipWeapon, removeItem } from '../logic/loadout';
 import { marketBuy, marketSell } from '../logic/market';
 import { fetchMods, type ModIssue } from '../logic/mods';
 import { registry } from '../logic/registry';
@@ -314,8 +316,20 @@ export const useGame = create<GameStore>((set, get) => ({
     const { geo } = get();
     const soldier = geo.soldiers.find((s) => s.id === soldierId);
     if (!soldier) return;
-    const equipped = autoEquip(soldier, geo.completedResearch);
-    set({ geo: updateSoldier(geo, equipped) });
+    // Автоснаряжение берёт только то, что есть на складе: иначе боец «получал» несуществующий лазер.
+    const planned = autoEquip(soldier, geo.completedResearch, geo.storage);
+    const weapon = equipWeapon({ ...soldier, items: planned.items }, planned.weaponId, geo.storage);
+    if (!weapon.ok) {
+      get().pushToast(weapon.reason ?? 'Не удалось сменить оружие.', 'warn');
+      return;
+    }
+    const armor = equipArmor(weapon.soldier, planned.armorId, weapon.storage);
+    if (!armor.ok) {
+      get().pushToast(armor.reason ?? 'Не удалось сменить броню.', 'warn');
+      return;
+    }
+    const battle = syncBattleEquipment(get(), armor.soldier);
+    set({ geo: { ...updateSoldier(geo, armor.soldier), storage: armor.storage }, battle });
     get().pushToast(`${soldier.name}: снаряжение обновлено.`, 'good');
   },
 
@@ -325,14 +339,13 @@ export const useGame = create<GameStore>((set, get) => ({
     const { geo } = get();
     const soldier = geo.soldiers.find((s) => s.id === soldierId);
     if (!soldier) return;
-    const next = setWeapon(soldier, weaponId);
-    const info = loadoutInfo(next);
-    if (info.overloaded) {
-      get().pushToast('Превышена грузоподъёмность: снимите предметы.', 'warn');
+    const result = equipWeapon(soldier, weaponId, geo.storage);
+    if (!result.ok) {
+      get().pushToast(result.reason ?? 'Не удалось сменить оружие.', 'warn');
       return;
     }
-    const battle = syncBattleEquipment(get(), next);
-    set({ geo: updateSoldier(geo, next), battle });
+    const battle = syncBattleEquipment(get(), result.soldier);
+    set({ geo: { ...updateSoldier(geo, result.soldier), storage: result.storage }, battle });
     if (soldier.weaponId !== weaponId) {
       get().pushToast(`${soldier.name}: ${registry.weapon(weaponId).name} в руках.`, 'good');
     }
@@ -342,13 +355,13 @@ export const useGame = create<GameStore>((set, get) => ({
     const { geo } = get();
     const soldier = geo.soldiers.find((s) => s.id === soldierId);
     if (!soldier) return;
-    const next = setArmor(soldier, armorId);
-    if (loadoutInfo(next).overloaded) {
-      get().pushToast('Броня слишком тяжёлая для этого бойца.', 'warn');
+    const result = equipArmor(soldier, armorId, geo.storage);
+    if (!result.ok) {
+      get().pushToast(result.reason ?? 'Броня слишком тяжёлая для этого бойца.', 'warn');
       return;
     }
-    const battle = syncBattleEquipment(get(), next);
-    set({ geo: updateSoldier(geo, next), battle });
+    const battle = syncBattleEquipment(get(), result.soldier);
+    set({ geo: { ...updateSoldier(geo, result.soldier), storage: result.storage }, battle });
     if (soldier.armorId !== armorId) {
       get().pushToast(`${soldier.name}: ${registry.armor(armorId).name}.`, 'good');
     }
@@ -394,6 +407,8 @@ export const useGame = create<GameStore>((set, get) => ({
         soldiers: squad,
         alienIds: missionEnemies(state.geo),
         threat: threatLevel(state.geo),
+        medkitHeal: state.geo.completedResearch.includes('xeno_biology') ? MEDKIT_HEAL_IMPROVED : MEDKIT_HEAL,
+        psiShield: state.geo.completedResearch.includes('psi_lab'),
         missionName: country
           ? `Задание командного центра: ${country.name}`
           : state.geo.ufo?.crashed

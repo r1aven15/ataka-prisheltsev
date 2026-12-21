@@ -151,6 +151,7 @@ export function WeaponIcon({ id, className }: { id: string; className?: string }
     case 'laser':
       return <LaserIcon className={className} />;
     case 'plasma':
+    case 'heavy_plasma':
     case 'alien_rifle':
       return <PlasmaIcon className={className} />;
     case 'rocket':

@@ -1025,3 +1025,62 @@ test('исследование показывает срок и идёт впя�
   // 6 учёных × 60 минут / 12 = 30 очков за игровой час.
   expect(progress.after - progress.before).toBeCloseTo(30, 0);
 });
+
+test('лазер: исследование открывает винтовку, склад выдаёт её одному бойцу', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(2500);
+  await page.getByTestId('menu-new-game').click();
+  await expect(page.getByTestId('geo-globe')).toBeVisible();
+
+  const read = () =>
+    page.evaluate(() => {
+      const state = (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState();
+      return {
+        laserStock: state.geo.storage.laser ?? 0,
+        weapons: state.geo.soldiers.slice(0, 2).map((soldier: any) => soldier.weaponId),
+        toast: state.toasts.at(-1)?.text ?? ''
+      };
+    });
+
+  // До исследования лазера в рюкзаке нет.
+  const ids: string[] = await page.evaluate(() =>
+    (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().geo.soldiers.slice(0, 2).map((soldier: any) => soldier.id)
+  );
+  await page.evaluate((id) => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().openLoadout(id), ids[0]);
+  await expect(page.getByTestId('panel-loadout')).toBeVisible();
+  await expect(page.getByTestId('loadout-weapon-laser')).toHaveCount(0);
+  await page.getByTestId('panel-loadout').getByLabel('Закрыть').click();
+
+  // Изучили «Лазерную оптику» и мастерская выпустила одну винтовку.
+  await page.evaluate(() => {
+    const store = (window as unknown as { __GAME__: { getState: () => any; setState: (state: any) => void } }).__GAME__;
+    const geo = store.getState().geo;
+    store.setState({
+      geo: {
+        ...geo,
+        completedResearch: [...new Set([...geo.completedResearch, 'xeno_biology', 'laser_theory'])],
+        storage: { ...geo.storage, laser: 1 }
+      }
+    });
+  });
+
+  await page.evaluate((id) => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().openLoadout(id), ids[0]);
+  await expect(page.getByTestId('loadout-weapon-laser')).toBeVisible();
+  await expect(page.getByTestId('loadout-weapon-stock-laser')).toHaveText('склад 1');
+  await page.getByTestId('loadout-weapon-laser').click();
+  await expect.poll(async () => (await read()).weapons[0]).toBe('laser');
+  await expect.poll(async () => (await read()).laserStock).toBe(0);
+  await page.screenshot({ path: `${SHOTS}/38-laser-equipped.png` });
+  await page.getByTestId('panel-loadout').getByLabel('Закрыть').click();
+
+  // Второму бойцу винтовки не хватает: смена отменяется с понятной причиной.
+  await page.evaluate((id) => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().openLoadout(id), ids[1]);
+  await expect(page.getByTestId('loadout-weapon-stock-laser')).toHaveText('нет на складе');
+  await page.getByTestId('loadout-weapon-laser').click();
+  await expect.poll(async () => (await read()).toast).toContain('на складе нет');
+  expect((await read()).weapons[1]).not.toBe('laser');
+  await page.screenshot({ path: `${SHOTS}/39-laser-denied.png` });
+  expect(errors).toHaveLength(0);
+});
