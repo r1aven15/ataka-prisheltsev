@@ -39,8 +39,8 @@ export function LoadoutPanel({ soldierId, onClose }: { soldierId: string; onClos
       className="max-h-full lg:max-h-[calc(100%-8px)]"
     >
       <div className="grid gap-2 lg:grid-cols-[1fr_auto_1fr]">
-        {/* Оружие: карточки с силуэтами, клик — взять в руки. */}
-        <div className="order-2 space-y-1 lg:order-1">
+        {/* Оружие: карточки с силуэтами, клик — взять в руки. На телефоне — первым: до манекена не долистать. */}
+        <div className="order-1 space-y-1">
           <div className="ufo-label mb-1">Оружие</div>
           {weapons.map((w) => {
             const active = soldier.weaponId === w.id;
@@ -85,8 +85,8 @@ export function LoadoutPanel({ soldierId, onClose }: { soldierId: string; onClos
         </div>
 
         {/* Человечек: броня, вес, статы. */}
-        <div className="order-1 flex flex-col items-center border border-ufo-line/60 bg-black/30 p-2 lg:order-2 lg:w-[190px]">
-          <SoldierSilhouette className="h-32 w-auto text-ufo-text lg:h-40" armor={armor.armor} />
+        <div className="order-2 flex flex-col items-center border border-ufo-line/60 bg-black/30 p-2 lg:w-[190px]">
+          <SoldierSilhouette className="h-24 w-auto text-ufo-text sm:h-32 lg:h-40" armor={armor.armor} />
           <div className="mt-1 text-center text-[10px] leading-tight text-ufo-text/90">
             {armor.name}
             <div className="font-mono text-[9px] text-ufo-dim">защита {armor.armor}</div>
