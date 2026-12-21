@@ -1,6 +1,12 @@
 /** Общие типы игровых данных: карта, юниты, бой, геоскейп. */
 
-export type GroundKind = 'grass' | 'dirt' | 'road' | 'floor' | 'metal';
+export type GroundKind = 'grass' | 'dirt' | 'road' | 'floor' | 'metal' | 'sand' | 'snow' | 'concrete';
+
+/** Биом боя: от него зависят рельеф, палитра, погода и плотность объектов. */
+export type Biome = 'forest' | 'desert' | 'city' | 'arctic' | 'port' | 'ufo';
+
+/** Погода влияет на видимость и на то, что видит игрок в брифинге. */
+export type Weather = 'clear' | 'fog' | 'rain' | 'snow' | 'dust';
 
 export type ObjectKind = 'tree' | 'rock' | 'crate' | 'barrel' | 'wall' | 'ufo-wall' | 'debris';
 
@@ -23,6 +29,10 @@ export interface GameMap {
   spawn: { x: number; y: number }[];
   alienSpawn: { x: number; y: number }[];
   missionName: string;
+  /** Биом карты: лес, пустыня, город, арктика, порт или интерьер НЛО. */
+  biome?: Biome;
+  /** Погода боя: туман, дождь, снег или пыльная буря. */
+  weather?: Weather;
   /** Артефакты, разбросанные у места падения. */
   pickups: { x: number; y: number; kind: PickupKind }[];
 }
@@ -53,6 +63,8 @@ export interface BattleUnit {
   name: string;
   faction: Faction;
   alienId?: string;
+  /** Класс бойца переносится в бой: от него зависят пассивные бонусы. */
+  classId?: string;
   x: number;
   y: number;
   hp: number;
@@ -166,6 +178,8 @@ export interface Soldier {
   kills: number;
   weaponId: string;
   armorId: string;
+  /** Класс бойца: штурмовик, снайпер, пулемётчик, медик, инженер или псионик. */
+  classId?: string;
   items: { itemId: string; count: number }[];
   alive: boolean;
 }

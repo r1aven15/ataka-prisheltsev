@@ -1,4 +1,5 @@
 /** Правила пошагового боя: движение, стрельба, реакция, ИИ пришельцев. */
+import { classById, explosiveMultiplier, healMultiplier } from './classes';
 import { coverAt, distance, idx, isWalkable, tileAt } from './grid';
 import { canSee, computeVisibility, hasLineOfSight } from './los';
 import { generateMap } from './mapgen';
@@ -7,6 +8,7 @@ import { makeRng } from './rng';
 import { registry } from './registry';
 import type {
   BattleState,
+  Biome,
   BattleUnit,
   GameMap,
   PickupKind,
@@ -60,6 +62,8 @@ export interface BattleOptions {
   rosterBonus?: { hp?: number; tu?: number; aim?: number; reaction?: number };
   /** «Резонатор стан-луча»: дальность, шанс и длительность оглушения. */
   stun?: { range?: number; chance?: number; turns?: number };
+  /** Биом карты: лес, пустыня, город, арктика, порт или интерьер НЛО. */
+  biome?: Biome;
 }
 
 /** Угроза, при которой пришельцы воюют «как есть», без поправок. */
@@ -86,7 +90,7 @@ function overflowSpawn(map: GameMap, taken: Set<string>): { x: number; y: number
 }
 
 export function createBattle(options: BattleOptions): BattleState {
-  const map = options.map ?? generateMap({ seed: options.seed, missionName: options.missionName });
+  const map = options.map ?? generateMap({ seed: options.seed, missionName: options.missionName, biome: options.biome });
   const units: BattleUnit[] = [];
   const taken = new Set<string>();
 
@@ -104,12 +108,15 @@ export function createBattle(options: BattleOptions): BattleState {
     const heavySupport = weapon.id === 'heavy' || weapon.id === 'heavy_plasma';
     const rockets = (heavySupport ? 2 : 0) + (soldier.items.find((it) => it.itemId === 'rocket')?.count ?? 0);
     const bonus = options.rosterBonus ?? {};
-    const maxHp = soldier.stats.hp + (bonus.hp ?? 0);
-    const maxTu = soldier.stats.tu + (bonus.tu ?? 0);
+    // Класс даёт пассивные бонусы: они складываются с подготовкой отряда.
+    const cls = classById(soldier.classId);
+    const maxHp = soldier.stats.hp + (bonus.hp ?? 0) + (cls?.bonus.hp ?? 0);
+    const maxTu = Math.max(20, soldier.stats.tu + (bonus.tu ?? 0) + (cls?.bonus.tu ?? 0));
     units.push({
       id: soldier.id,
       name: soldier.name,
       faction: 'xcom',
+      classId: soldier.classId,
       x: point.x,
       y: point.y,
       hp: maxHp,
@@ -119,8 +126,8 @@ export function createBattle(options: BattleOptions): BattleState {
       energy: soldier.stats.energy,
       maxEnergy: soldier.stats.energy,
       morale: 100,
-      aim: Math.min(95, soldier.stats.aim + (bonus.aim ?? 0)),
-      reaction: Math.min(90, soldier.stats.reaction + (bonus.reaction ?? 0)),
+      aim: Math.min(95, soldier.stats.aim + (bonus.aim ?? 0) + (cls?.bonus.aim ?? 0)),
+      reaction: Math.min(90, soldier.stats.reaction + (bonus.reaction ?? 0) + (cls?.bonus.reaction ?? 0)),
       armor: armor.armor,
       weaponId: weapon.id,
       ammo: weapon.ammo,
@@ -413,7 +420,10 @@ export function shotChance(state: BattleState, shooterId: string, targetId: stri
   if (!shooter || !target) return 0;
   const weapon = registry.weapon(shooter.weaponId);
   const dist = distance(shooter.x, shooter.y, target.x, target.y);
-  const weaponAim = mode === 'aimed' ? weapon.aim + 15 : weapon.aim;
+  // Снайпер точнее в прицельном режиме, пулемётчик вдвое слабее чувствует штраф тяжёлого ствола.
+  let weaponAim = mode === 'aimed' ? weapon.aim + 15 : weapon.aim;
+  if (shooter.classId === 'sniper' && mode === 'aimed') weaponAim += 10;
+  if (shooter.classId === 'gunner' && weapon.aim < 0) weaponAim -= weapon.aim / 2;
   const distancePenalty = Math.max(0, (dist - 4) * 2.4);
   const cover = coverAt(state.map, target.x, target.y) * 0.5 + (target.stance === 'crouch' ? 12 : 0);
   const height = (tileAt(state.map, shooter.x, shooter.y)?.height ?? 0) - (tileAt(state.map, target.x, target.y)?.height ?? 0);
@@ -479,7 +489,9 @@ export function shoot(
   let killed = false;
 
   if (hit) {
-    const raw = weapon.damage * (0.75 + rng.next() * 0.5);
+    let raw = weapon.damage * (0.75 + rng.next() * 0.5);
+    // Штурмовик бьёт сильнее в упор: роль «первого в коридоре» должна чувствоваться.
+    if (shooter.classId === 'assault' && distance(shooter.x, shooter.y, target.x, target.y) <= 4) raw *= 1.1;
     damage = Math.max(1, Math.round(raw * (1 - Math.min(70, target.armor) / 100)));
     target.hp -= damage;
     shooter.hits += 1;
@@ -599,7 +611,7 @@ export function useMedkit(state: BattleState, unitId: string): boolean {
   const unit = state.units.find((u) => u.id === unitId);
   // Аптечка не тратит очки действия: лечиться можно и после выстрела.
   if (!unit || unit.medkits <= 0 || unit.hp >= unit.maxHp) return false;
-  const heal = state.medkitHeal ?? MEDKIT_HEAL;
+  const heal = Math.round((state.medkitHeal ?? MEDKIT_HEAL) * healMultiplier(unit.classId));
   unit.medkits -= 1;
   unit.hp = Math.min(unit.maxHp, unit.hp + heal);
   state.events.push({ type: 'heal', x: unit.x, y: unit.y });
@@ -640,7 +652,7 @@ export function throwGrenade(state: BattleState, unitId: string, x: number, y: n
 
   state.events.push({ type: 'explosion', x, y, radius });
 
-  const baseDamage = kind === 'frag' ? 46 : 24;
+  const baseDamage = (kind === 'frag' ? 46 : 24) * explosiveMultiplier(unit.classId);
   for (const other of state.units) {
     if (!other.alive) continue;
     const d = distance(other.x, other.y, x, y);
@@ -728,7 +740,7 @@ export function reviveUnit(state: BattleState, medicId: string, targetId: string
   target.downed = false;
   target.alive = true;
   target.bleedOut = 0;
-  target.hp = Math.max(1, Math.round(target.maxHp * 0.35));
+  target.hp = Math.max(1, Math.round(target.maxHp * 0.35 * healMultiplier(medic.classId)));
   target.tu = 0;
   target.energy = Math.max(0, target.energy - 25);
   target.morale = Math.max(30, target.morale - 10);
@@ -774,7 +786,7 @@ export function fireRocket(state: BattleState, unitId: string, x: number, y: num
     if (!other.alive) continue;
     const d = distance(other.x, other.y, x, y);
     if (d > ROCKET_RADIUS) continue;
-    const raw = weapon.damage * (1 - d / (ROCKET_RADIUS + 1));
+    const raw = weapon.damage * (1 - d / (ROCKET_RADIUS + 1)) * explosiveMultiplier(unit.classId);
     const dmg = Math.max(6, Math.round(raw * (1 - Math.min(70, other.armor) / 100)));
     other.hp -= dmg;
     total += dmg;
@@ -873,7 +885,8 @@ function alienActCore(state: BattleState, alien: BattleUnit) {
       const psionic = registry.alien(alien.alienId ?? 'grey').psionic;
       if (psionic && alien.tu >= 30 && alien.hp > alien.maxHp * 0.4) {
         alien.tu -= 30;
-        const pressure = state.psiShield ? Math.round(PSI_MORALE_LOSS / 2) : PSI_MORALE_LOSS;
+        let pressure = state.psiShield ? Math.round(PSI_MORALE_LOSS / 2) : PSI_MORALE_LOSS;
+        if (target.classId === 'psion') pressure = Math.round(pressure * 0.5);
         target.morale = Math.max(0, target.morale - pressure);
         state.events.push({
           type: 'psionic',

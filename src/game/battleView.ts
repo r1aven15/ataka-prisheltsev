@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { idx, tileAt } from '../logic/grid';
+import { BIOMES } from '../logic/biomes';
+import { makeRng } from '../logic/rng';
 const PICKUP_COLORS: Record<string, number> = {
   stim: 0x64ff9b,
   adrenaline: 0xffd166,
@@ -118,6 +120,10 @@ export class BattleView {
   private lastFocusId: string | null = null;
   private cameraDir = new THREE.Vector3();
   private grass: THREE.InstancedMesh | null = null;
+  private weather: THREE.Points | null = null;
+  private weatherSpeed = 0;
+  private weatherDrift = 0;
+  private weatherArea = { w: 100, h: 100 };
 
   constructor(
     container: HTMLElement,
@@ -129,7 +135,7 @@ export class BattleView {
     this.engine.scene.fog = new THREE.FogExp2(0x0e1c22, 0.008);
     this.fx = new Fx(this.engine.scene);
 
-    const hemi = new THREE.HemisphereLight(0xa8cfe4, 0x2f3020, 1.35);
+    const hemi = new THREE.HemisphereLight(0xa8cfe4, 0x343430, 1.35);
     this.engine.scene.add(hemi);
 
     this.sun = new THREE.DirectionalLight(0xfff0d4, 3.8);
@@ -150,7 +156,7 @@ export class BattleView {
     rim.position.set(-14, 8, -12);
     this.engine.scene.add(rim);
 
-    this.engine.scene.add(new THREE.AmbientLight(0x54503f, 0.7));
+    this.engine.scene.add(new THREE.AmbientLight(0x4e4e4a, 0.7));
 
     const sky = createStars(900, 90);
     this.engine.scene.add(sky);
@@ -233,6 +239,13 @@ export class BattleView {
     this.objects = [];
 
     const { map } = state;
+    const biome = BIOMES[map.biome ?? 'forest'];
+    // Палитра биома: небо, туман, солнце и погода задают настроение карты.
+    this.engine.scene.background = new THREE.Color(biome.sky);
+    this.engine.scene.fog = new THREE.FogExp2(biome.fog, biome.fogDensity);
+    this.sun.color.setHex(biome.sun);
+    this.sun.intensity = biome.sunIntensity;
+    this.buildWeather(map, biome);
     this.mapSize = { w: map.w, h: map.h };
     const groups = new Map<GroundKind, { geos: THREE.BufferGeometry[]; tiles: number[] }>();
 
@@ -269,6 +282,7 @@ export class BattleView {
 
       const material = new THREE.MeshStandardMaterial({
         map: createGroundTexture(kind),
+        color: new THREE.Color(biome.tint[kind] ?? 0xffffff),
         vertexColors: true,
         roughness: 0.95,
         metalness: kind === 'metal' ? 0.45 : 0.05
@@ -487,6 +501,53 @@ export class BattleView {
     this.engine.scene.add(wreck);
   }
 
+  /** Погода: один Points на карту, без постэффектов и лишних draw calls. */
+  private buildWeather(map: BattleState['map'], biome: (typeof BIOMES)[keyof typeof BIOMES]) {
+    if (this.weather) {
+      this.engine.scene.remove(this.weather);
+      this.weather.geometry.dispose();
+      (this.weather.material as THREE.Material).dispose();
+      this.weather = null;
+    }
+    this.weatherArea = { w: map.w, h: map.h };
+    if (biome.weather === 'clear') return;
+
+    const count = this.engine.quality === 'low' ? 420 : this.engine.quality === 'medium' ? 800 : 1300;
+    const positions = new Float32Array(count * 3);
+    const rng = makeRng(map.w * 131 + map.h * 17);
+    const top = 16;
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = rng.range(-map.w / 2, map.w / 2);
+      positions[i * 3 + 1] = rng.range(0, top);
+      positions[i * 3 + 2] = rng.range(-map.h / 2, map.h / 2);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+    const style =
+      biome.weather === 'rain'
+        ? { color: 0x9fc4d8, size: 0.075, speed: 22, drift: 1.5, opacity: 0.55 }
+        : biome.weather === 'snow'
+          ? { color: 0xeaf6ff, size: 0.11, speed: 2.6, drift: 0.8, opacity: 0.8 }
+          : biome.weather === 'dust'
+            ? { color: 0xd8b888, size: 0.1, speed: 1.8, drift: 2.6, opacity: 0.45 }
+            : { color: 0xbfd4e0, size: 0.16, speed: 0.7, drift: 0.4, opacity: 0.3 };
+
+    const material = new THREE.PointsMaterial({
+      color: style.color,
+      size: style.size,
+      transparent: true,
+      opacity: style.opacity,
+      depthWrite: false,
+      sizeAttenuation: true
+    });
+    this.weather = new THREE.Points(geometry, material);
+    this.weather.frustumCulled = false;
+    this.weatherSpeed = style.speed;
+    this.weatherDrift = style.drift;
+    this.engine.scene.add(this.weather);
+  }
+
   private syncUnits(state: BattleState) {
     const seen = new Set<string>();
     for (const unit of state.units) {
@@ -496,7 +557,7 @@ export class BattleView {
         const model =
           unit.faction === 'xcom'
             ? buildSoldier(unit.armor, accentIndex(unit.name))
-            : buildAlien(unit.alienId === 'brute' ? 'brute' : 'grey');
+            : buildAlien(unit.alienId ?? 'grey');
         const group = new THREE.Group();
         group.add(model.group);
         const bar = buildHealthBar();
@@ -907,6 +968,23 @@ export class BattleView {
 
   private update = (dt: number, elapsed: number) => {
     this.fx.update(dt);
+    if (this.weather) {
+      const attr = this.weather.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const array = attr.array as Float32Array;
+      const top = 16;
+      const halfW = this.weatherArea.w / 2;
+      const halfH = this.weatherArea.h / 2;
+      for (let i = 0; i < array.length; i += 3) {
+        array[i + 1] -= this.weatherSpeed * dt;
+        array[i] += this.weatherDrift * dt;
+        if (array[i + 1] < 0) array[i + 1] += top;
+        if (array[i] > halfW) array[i] -= this.weatherArea.w;
+        if (array[i] < -halfW) array[i] += this.weatherArea.w;
+        if (array[i + 2] > halfH) array[i + 2] -= this.weatherArea.h;
+        if (array[i + 2] < -halfH) array[i + 2] += this.weatherArea.h;
+      }
+      attr.needsUpdate = true;
+    }
     this.target.lerp(this.desired, Math.min(1, dt * 6));
     this.distance += (this.desiredDistance - this.distance) * Math.min(1, dt * 6);
 

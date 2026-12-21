@@ -1,5 +1,6 @@
 /** Окна поверх карты: исследования, личный состав, рюкзак, досье, корабль, журнал. */
 import { useState } from 'react';
+import { soldierClass } from '../logic/classes';
 import { registry } from '../logic/registry';
 import { availableResearch, combatStats, researchBlocker, researchEta, rosterBonus } from '../logic/geoscape';
 import { loadoutInfo } from '../logic/loadout';
@@ -162,6 +163,11 @@ export function SoldiersPanel({ onClose, onOpenLoadout }: { onClose: () => void;
                 <div className="min-w-0">
                   <div className="truncate text-[12px] text-ufo-text">
                     {soldier.name} <span className="ufo-label">{soldier.rank}</span>{' '}
+                    {soldierClass(soldier) && (
+                      <span className="ufo-label" data-testid={`soldier-class-${soldier.id}`}>
+                        {soldierClass(soldier)!.short}
+                      </span>
+                    )}{' '}
                     {squadIds.has(soldier.id) && <Tag tone="accent">в отряде</Tag>}
                   </div>
                   <div className="truncate text-[10px] text-ufo-dim">

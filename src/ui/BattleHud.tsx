@@ -4,6 +4,7 @@ import { BattleView } from '../game/battleView';
 import { initialQuality } from '../game/quality';
 import { sfx } from '../game/sfx';
 import { GRENADE_RANGE, STUN_TU, pathFor, reachableFor, shotChance, stunChance } from '../logic/battle';
+import { BIOMES, WEATHER_NAMES } from '../logic/biomes';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
@@ -43,7 +44,13 @@ function Minimap({ battle, onJump }: { battle: NonNullable<ReturnType<typeof use
             ? '#6b7f8a'
             : tile.ground === 'metal' || tile.ground === 'floor'
               ? '#3f6f74'
-              : '#2f5d46'
+              : tile.ground === 'concrete'
+                ? '#5a6368'
+                : tile.ground === 'sand'
+                  ? '#8a7a58'
+                  : tile.ground === 'snow'
+                    ? '#8fa6b4'
+                    : '#2f5d46'
           : '#16262a';
         ctx.fillRect(x * cell, y * cell, Math.ceil(cell), Math.ceil(cell));
       }
@@ -428,6 +435,11 @@ export function BattleHud() {
           >
             {battle.missionName}
           </span>
+          {battle.map.biome && (
+            <Tag tone="accent" className="hidden whitespace-nowrap sm:inline-flex">
+              {BIOMES[battle.map.biome].name} · {WEATHER_NAMES[battle.map.weather ?? 'clear']}
+            </Tag>
+          )}
           <Tag className="whitespace-nowrap">ход {battle.turn}</Tag>
           <Tag tone="danger" className="whitespace-nowrap">пришельцев: {aliensLeft}</Tag>
           <span

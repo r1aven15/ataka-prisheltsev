@@ -1,5 +1,6 @@
 /** Единое состояние игры: экраны, геоскейп, бой, действия игрока. */
 import { create } from 'zustand';
+import { biomeForMission } from '../logic/biomes';
 import {
   MEDKIT_HEAL,
   MEDKIT_HEAL_IMPROVED,
@@ -489,6 +490,7 @@ export const useGame = create<GameStore>((set, get) => ({
         soldiers: squad,
         alienIds: missionEnemies(state.geo),
         threat: threatLevel(state.geo),
+        biome: biomeForMission(state.seed, state.geo.stats.missions),
         rosterBonus: rosterBonus(state.geo.completedResearch),
         medkitHeal: state.geo.completedResearch.includes('xeno_biology') ? MEDKIT_HEAL_IMPROVED : MEDKIT_HEAL,
         psiShield: state.geo.completedResearch.includes('psi_lab'),

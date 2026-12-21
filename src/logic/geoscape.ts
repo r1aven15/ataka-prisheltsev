@@ -1,4 +1,5 @@
 /** Стратегический слой: время, экономика, радар, перехват, исследования, бойцы. */
+import { classForIndex } from './classes';
 import { makeRng } from './rng';
 import { registry } from './registry';
 import { autoEquip } from './loadout';
@@ -124,6 +125,7 @@ export function randomSoldier(seed: number, index: number, completed: string[] =
     name: person.name,
     rank: 'рядовой',
     rankId: 'private',
+    classId: classForIndex(index).id,
     injury: 0,
     stats: {
       hp: 32 + rng.int(12),
@@ -453,13 +455,24 @@ export function productionCatalog(_geo?: GeoState): ProductionEntry[] {
     desc: item.desc,
     requires: item.id === 'satellite' ? ['satellites'] : []
   }));
+  // Требование к производству берём у темы, которая открывает предмет:
+  // иначе новый ствол требовал бы «Лазерную оптику» независимо от своей ветки.
+  const unlockNode = (id: string) => registry.get().research.find((node) => node.unlocks.includes(id));
   for (const weapon of registry.get().weapons) {
-    if (weapon.tier === 0) continue;
-    list.push({ id: weapon.id, name: weapon.name, cost: weapon.cost, desc: weapon.desc, requires: [weapon.tier >= 3 ? 'plasma_theory' : 'laser_theory'] });
+    if (weapon.tier === 0 || weapon.alien) continue;
+    const node = unlockNode(weapon.id);
+    list.push({
+      id: weapon.id,
+      name: weapon.name,
+      cost: weapon.cost,
+      desc: weapon.desc,
+      requires: node ? [node.id] : [weapon.tier >= 3 ? 'plasma_theory' : 'laser_theory']
+    });
   }
   for (const armor of registry.get().armor) {
     if (armor.tier === 0) continue;
-    list.push({ id: armor.id, name: armor.name, cost: armor.cost, desc: armor.desc, requires: ['alien_alloy'] });
+    const node = unlockNode(armor.id);
+    list.push({ id: armor.id, name: armor.name, cost: armor.cost, desc: armor.desc, requires: node ? [node.id] : ['alien_alloy'] });
   }
   return list.filter((entry) => entry.cost > 0);
 }

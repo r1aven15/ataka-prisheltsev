@@ -237,7 +237,7 @@ export function createStars(count = 1800, radius = 60): THREE.Points {
 }
 
 /** Текстура поверхности: трава, грунт, дорога, металл, пол НЛО. */
-export function createGroundTexture(kind: 'grass' | 'dirt' | 'road' | 'floor' | 'metal'): THREE.Texture {
+export function createGroundTexture(kind: 'grass' | 'dirt' | 'road' | 'floor' | 'metal' | 'sand' | 'snow' | 'concrete'): THREE.Texture {
   const size = 256;
   const { c, ctx } = canvas(size, size);
   const rng = makeRng(kind.length * 977 + 13);
@@ -353,6 +353,82 @@ export function createGroundTexture(kind: 'grass' | 'dirt' | 'road' | 'floor' | 
       for (let step = 0; step < 5; step++) {
         x += rng.range(-20, 20);
         y += rng.range(-20, 20);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  } else if (kind === 'sand') {
+    fill('#c8a878');
+    blotches(28, ['#d8bc8e', '#b89768', '#c4a276'], 14, 44, [0.2, 0.45]);
+    // Рябь на песке: короткие дуги, повторяющие ветер.
+    ctx.strokeStyle = 'rgba(160,132,94,0.35)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 90; i++) {
+      const y = rng.range(0, size);
+      ctx.beginPath();
+      ctx.arc(rng.range(0, size), y, rng.range(8, 26), Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 2400; i++) {
+      ctx.fillStyle = rng.chance(50) ? 'rgba(226,206,170,0.5)' : 'rgba(150,124,88,0.45)';
+      ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(0.7, 1.8), rng.range(0.7, 1.8));
+    }
+    // Камни и сухие кустики.
+    for (let i = 0; i < 26; i++) {
+      const x = rng.range(0, size);
+      const y = rng.range(0, size);
+      ctx.fillStyle = 'rgba(94,78,58,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, rng.range(1.6, 4), rng.range(1.2, 2.8), rng.range(0, 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'snow') {
+    fill('#b9ccd8');
+    blotches(22, ['#dceaf2', '#b6c8d4', '#c2d3de'], 18, 48, [0.25, 0.5]);
+    // Наст: мелкие блёстки и трещины.
+    for (let i = 0; i < 1800; i++) {
+      ctx.fillStyle = rng.chance(60) ? 'rgba(246,252,255,0.75)' : 'rgba(150,172,188,0.35)';
+      ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(0.6, 1.6), rng.range(0.6, 1.6));
+    }
+    ctx.strokeStyle = 'rgba(120,146,164,0.35)';
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < 18; i++) {
+      let x = rng.range(0, size);
+      let y = rng.range(0, size);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let step = 0; step < 3; step++) {
+        x += rng.range(-22, 22);
+        y += rng.range(-14, 14);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    // Проталины и лёд.
+    blotches(10, ['#9fb6c6', '#e8f4fa'], 6, 20, [0.15, 0.3]);
+  } else if (kind === 'concrete') {
+    fill('#6d7276');
+    // Бетонные плиты: швы по краям и мелкая крошка.
+    blotches(24, ['#767b7f', '#61666a', '#7e8386'], 16, 52, [0.2, 0.45]);
+    ctx.strokeStyle = 'rgba(40,44,48,0.22)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(0, 0, size, size);
+    for (let i = 0; i < 2600; i++) {
+      ctx.fillStyle = rng.chance(50) ? 'rgba(146,150,152,0.35)' : 'rgba(48,52,56,0.35)';
+      ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(0.7, 2), rng.range(0.7, 2));
+    }
+    // Масляные пятна и трещины.
+    blotches(8, ['#3c4145', '#565b5f'], 6, 18, [0.12, 0.3]);
+    ctx.strokeStyle = 'rgba(36,40,44,0.5)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 10; i++) {
+      let x = rng.range(0, size);
+      let y = rng.range(0, size);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      for (let step = 0; step < 4; step++) {
+        x += rng.range(-18, 18);
+        y += rng.range(-18, 18);
         ctx.lineTo(x, y);
       }
       ctx.stroke();

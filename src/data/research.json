@@ -275,5 +275,140 @@
       "squad_bay_2"
     ],
     "dossier": "Второй ярус кресел вместо части грузового отсека: «Мститель» берёт шестого бойца."
+  },
+  {
+    "id": "laser_weapons",
+    "name": "Лазерные стволы",
+    "cost": 150,
+    "price": 420,
+    "requires": [
+      "laser_theory"
+    ],
+    "requiresItems": {},
+    "unlocks": [
+      "laser_carbine",
+      "laser_sniper"
+    ],
+    "dossier": "Серия компактных лазеров для ближнего боя и снайперской работы. Карабин быстрее винтовки, снайперская версия пробивает сплав."
+  },
+  {
+    "id": "chain_weapon",
+    "name": "Цепной разряд",
+    "cost": 200,
+    "price": 600,
+    "requires": [
+      "plasma_theory"
+    ],
+    "requiresItems": {
+      "weapon_fragment": 2
+    },
+    "unlocks": [
+      "chain"
+    ],
+    "dossier": "Плазменный разряд перескакивает на соседнюю цель. Против плотных групп и щитов Стражей работает лучше одиночного выстрела."
+  },
+  {
+    "id": "emp_weapon",
+    "name": "ЭМИ-технология",
+    "cost": 180,
+    "price": 520,
+    "requires": [
+      "plasma_theory"
+    ],
+    "requiresItems": {
+      "elerium": 1
+    },
+    "unlocks": [
+      "emp"
+    ],
+    "dossier": "Электромагнитный импульс выключает технику и щиты. Вдвое эффективнее по дронам, турелям и энергощитам."
+  },
+  {
+    "id": "titan_armor",
+    "name": "Броня «Титан»",
+    "cost": 180,
+    "price": 700,
+    "requires": [
+      "composite_plating"
+    ],
+    "requiresItems": {
+      "alien_alloy": 4
+    },
+    "unlocks": [
+      "armor_titan"
+    ],
+    "dossier": "Композитные плиты поверх сплава держат плазму в упор. Цена — вес и скованность движений."
+  },
+  {
+    "id": "phantom_armor",
+    "name": "Костюм «Фантом»",
+    "cost": 160,
+    "price": 600,
+    "requires": [
+      "alien_alloy"
+    ],
+    "requiresItems": {
+      "alien_alloy": 2
+    },
+    "unlocks": [
+      "armor_phantom"
+    ],
+    "dossier": "Лёгкий маскировочный костюм для разведки: меньше шума, лучше обзор, броня только от осколков."
+  },
+  {
+    "id": "autopsy_runner",
+    "name": "Вскрытие «Бегуна»",
+    "cost": 70,
+    "price": 260,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "corpse_grey": 1
+    },
+    "unlocks": [],
+    "dossier": "Анатомия разведчика: тонкие кости, усиленные сухожилия и антенны, ловящие команды офицеров. Подсказывает, что Бегуны держатся рядом с Командиром."
+  },
+  {
+    "id": "autopsy_spitter",
+    "name": "Вскрытие «Плевуна»",
+    "cost": 70,
+    "price": 260,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "corpse_grey": 1
+    },
+    "unlocks": [],
+    "dossier": "Кислотный мешок и выводные протоки. Кислота разъедает сплав, но сам мешок взрывается от огня."
+  },
+  {
+    "id": "autopsy_warden",
+    "name": "Вскрытие «Стража»",
+    "cost": 90,
+    "price": 320,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "corpse_armored": 1
+    },
+    "unlocks": [],
+    "dossier": "Энергощит крепится к предплечью и питается от накопителя. ЭМИ выводит щит из строя, фланг обходит его полностью."
+  },
+  {
+    "id": "autopsy_seer",
+    "name": "Вскрытие «Провидца»",
+    "cost": 90,
+    "price": 340,
+    "requires": [
+      "xeno_biology"
+    ],
+    "requiresItems": {
+      "corpse_grey": 1
+    },
+    "unlocks": [],
+    "dossier": "Пси-кристаллы в черепе работают как антенна. Пси-защита гасит копьё, а стан-луч обрывает концентрацию."
   }
 ]

@@ -1,5 +1,6 @@
 /** Сбор отряда перед вылетом, подготовка бойцов и лаборатория с пленными. */
 import { describe, expect, it } from 'vitest';
+import { CLASS_BY_ID } from '../../src/logic/classes';
 import { createBattle } from '../../src/logic/battle';
 import {
   CONTAINMENT_CAPACITY,
@@ -100,10 +101,12 @@ describe('подготовка бойцов', () => {
       rosterBonus: rosterBonus(geo.completedResearch)
     });
     const unit = battle.units.find((u) => u.id === soldier.id)!;
-    expect(unit.maxHp).toBe(soldier.stats.hp + 12);
-    expect(unit.maxTu).toBe(soldier.stats.tu + 10);
+    // Класс даёт пассивные бонусы поверх подготовки: суммируем оба источника.
+    const cls = CLASS_BY_ID[soldier.classId ?? ''];
+    expect(unit.maxHp).toBe(soldier.stats.hp + 12 + (cls?.bonus.hp ?? 0));
+    expect(unit.maxTu).toBe(soldier.stats.tu + 10 + (cls?.bonus.tu ?? 0));
     expect(unit.hp).toBe(unit.maxHp);
-    expect(unit.aim).toBe(Math.min(95, soldier.stats.aim + 6));
+    expect(unit.aim).toBe(Math.min(95, soldier.stats.aim + 6 + (cls?.bonus.aim ?? 0)));
     expect(combatStats(soldier, geo.completedResearch).hp).toBe(soldier.stats.hp + 12);
   });
 
@@ -112,8 +115,9 @@ describe('подготовка бойцов', () => {
     const [soldier] = geo.soldiers;
     const battle = createBattle({ seed: 3, soldiers: [soldier], alienIds: ['grey'] });
     const unit = battle.units.find((u) => u.id === soldier.id)!;
-    expect(unit.maxHp).toBe(soldier.stats.hp);
-    expect(unit.maxTu).toBe(soldier.stats.tu);
+    const cls = CLASS_BY_ID[soldier.classId ?? ''];
+    expect(unit.maxHp).toBe(soldier.stats.hp + (cls?.bonus.hp ?? 0));
+    expect(unit.maxTu).toBe(soldier.stats.tu + (cls?.bonus.tu ?? 0));
   });
 });
 

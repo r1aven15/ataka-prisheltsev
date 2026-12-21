@@ -280,16 +280,30 @@ export function buildSoldier(armor = 0, accent = 0): UnitModel {
   };
 }
 
-/** Пришелец: «Серый» — головастый и худой, «Броненосец» — тяжёлый, в броне. */
-export function buildAlien(kind: 'grey' | 'brute'): UnitModel {
+export type AlienKind = 'grey' | 'brute' | 'runner' | 'spitter' | 'warden' | 'seer';
+
+/** Внешний вид расы: масштаб, цвета и тип силуэта. */
+const ALIEN_LOOK: Record<AlienKind, { scale: number; skin: number; skinDark: number; under: number; armor: number; eye: number; heavy: boolean }> = {
+  grey: { scale: 1, skin: 0x8d9b96, skinDark: 0x7d8a86, under: 0x3d4a46, armor: 0x2c3a3a, eye: 0x9fe8ff, heavy: false },
+  brute: { scale: 1.3, skin: 0x8c5a52, skinDark: 0x6f423c, under: 0x35201f, armor: 0x6b2f2c, eye: PALETTE.bruteVisor, heavy: true },
+  runner: { scale: 0.95, skin: 0xa89a7a, skinDark: 0x8a7c5c, under: 0x4a4030, armor: 0x3a3020, eye: 0xffd166, heavy: false },
+  spitter: { scale: 1.05, skin: 0x6f8f5a, skinDark: 0x557044, under: 0x2f3d26, armor: 0x3d4a2c, eye: 0xa6ff5c, heavy: false },
+  warden: { scale: 1.35, skin: 0x7a6a72, skinDark: 0x5f5259, under: 0x2e2a33, armor: 0x5a4a62, eye: 0xc48bff, heavy: true },
+  seer: { scale: 1.1, skin: 0x9a8fb8, skinDark: 0x7d72a0, under: 0x332c44, armor: 0x4a3d6b, eye: 0xd9a6ff, heavy: false }
+};
+
+/** Пришелец: у каждой расы свой силуэт, масштаб и свечение. */
+export function buildAlien(kind: AlienKind | string): UnitModel {
+  const id = (kind in ALIEN_LOOK ? kind : 'grey') as AlienKind;
+  const look = ALIEN_LOOK[id];
   const group = new THREE.Group();
-  const isBrute = kind === 'brute';
-  const s = isBrute ? 1.3 : 1;
-  const skin = isBrute ? 0x8c5a52 : 0x8d9b96;
-  const skinDark = isBrute ? 0x6f423c : 0x7d8a86;
-  const under = isBrute ? 0x35201f : 0x3d4a46;
-  const armorPlate = isBrute ? 0x6b2f2c : 0x2c3a3a;
-  const eyeGlow = isBrute ? PALETTE.bruteVisor : 0x9fe8ff;
+  const isBrute = look.heavy;
+  const s = look.scale;
+  const skin = look.skin;
+  const skinDark = look.skinDark;
+  const under = look.under;
+  const armorPlate = look.armor;
+  const eyeGlow = look.eye;
 
   const leg = (side: number) => {
     const part = new Part();
@@ -394,6 +408,34 @@ export function buildAlien(kind: 'grey' | 'brute'): UnitModel {
     pad.add(box(0.18 * s, 0.07 * s, 0.18 * s, 0.03), under, { y: 1.01 * s });
     pad.add(box(0.1 * s, 0.025 * s, 0.09 * s, 0.01), 0xd9cdb4, { x: -0.17 * s, y: 1.0 * s, z: 0.05 * s });
     group.add(pad.build());
+  }
+
+  // Отличительные детали расы: по силуэту врага видно с первого взгляда.
+  if (id === 'spitter') {
+    const sac = new Part();
+    sac.add(ball(0.17 * s, 12, 10), 0x4f7a3a, { y: 0.66 * s, z: -0.2 * s, s: 1.1 });
+    sac.light(ball(0.06 * s, 8, 6), 0xa6ff5c, { y: 0.7 * s, z: -0.28 * s });
+    group.add(sac.build());
+  }
+  if (id === 'warden') {
+    const shield = new Part();
+    shield.add(box(0.1 * s, 0.5 * s, 0.42 * s, 0.04), armorPlate, { x: -0.34 * s, y: 0.62 * s, z: 0.06 * s, rz: 0.1 });
+    shield.light(box(0.03 * s, 0.3 * s, 0.05 * s), eyeGlow, { x: -0.4 * s, y: 0.62 * s, z: 0.06 * s });
+    group.add(shield.build());
+  }
+  if (id === 'seer') {
+    const crown = new Part();
+    crown.add(new THREE.TorusGeometry(0.16 * s, 0.018 * s, 5, 16), 0x6b5a94, { y: 1.28 * s, rx: Math.PI / 2 });
+    crown.light(ball(0.045 * s, 8, 6), eyeGlow, { y: 1.31 * s });
+    group.add(crown.build());
+  }
+  if (id === 'runner') {
+    const antenna = new Part();
+    antenna.add(cyl(0.008, 0.008, 0.22 * s, 5), skinDark, { x: -0.07 * s, y: 1.22 * s, z: -0.02 * s, rz: 0.25 });
+    antenna.add(cyl(0.008, 0.008, 0.22 * s, 5), skinDark, { x: 0.07 * s, y: 1.22 * s, z: -0.02 * s, rz: -0.25 });
+    antenna.light(ball(0.016 * s, 6, 5), eyeGlow, { x: -0.11 * s, y: 1.33 * s });
+    antenna.light(ball(0.016 * s, 6, 5), eyeGlow, { x: 0.11 * s, y: 1.33 * s });
+    group.add(antenna.build());
   }
 
   group.add(leftLeg, rightLeg, torso, head, leftArm, rightArm, weapon);
