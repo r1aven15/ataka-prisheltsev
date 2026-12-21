@@ -1113,6 +1113,8 @@ test('сбор отряда: выбор бойцов, вместимость о�
 
   await page.getByTestId('geo-start-mission').click();
   await expect(page.getByTestId('panel-squad-picker')).toBeVisible();
+  // Ждём окончания анимации появления: иначе на скриншоте панель ещё прозрачная.
+  await page.waitForTimeout(700);
   // По умолчанию штаб предлагает первых четырёх готовых.
   await expect(page.getByTestId('squad-counter')).toContainText('4 / 4');
 
@@ -1176,6 +1178,7 @@ test('лаборатория: допрос пленного открывает �
   await page.getByTestId('geo-lab').click();
   await expect(page.getByTestId('panel-lab')).toBeVisible();
   await expect(page.getByTestId('lab-captive-grey')).toContainText('×2');
+  await page.waitForTimeout(700);
   await page.screenshot({ path: `${SHOTS}/42-lab-captives.png` });
 
   await page.getByTestId('interrogate-grey').click();
