@@ -15,6 +15,7 @@
 ![Моды](docs/screenshots/30-mods.png)
 ![Сбор отряда](docs/screenshots/41-squad-picker.png)
 ![Лаборатория](docs/screenshots/42-lab-captives.png)
+![Итоги операции](docs/screenshots/43-result-captive.png)
 
 ## Что уже работает (вертикальный срез)
 
