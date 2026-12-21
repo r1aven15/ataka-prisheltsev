@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BattleView } from '../game/battleView';
 import { initialQuality } from '../game/quality';
 import { sfx } from '../game/sfx';
-import { GRENADE_RANGE, STUN_RANGE, STUN_TU, pathFor, reachableFor, shotChance, stunChance } from '../logic/battle';
+import { GRENADE_RANGE, STUN_TU, pathFor, reachableFor, shotChance, stunChance } from '../logic/battle';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
@@ -708,7 +708,7 @@ export function BattleHud() {
                     disabled={battle.phase !== 'player' || !selected || selected.tu < STUN_TU}
                     onClick={() => activate('stun')}
                     testId="hud-stun"
-                    title={`Стан-луч: дальность ${STUN_RANGE} клеток, ${STUN_TU} TU. Оглушённого пришельца можно взять живым и допросить`}
+                    title={`Стан-луч: дальность ${battle.stunRange ?? 5} клеток, ${STUN_TU} TU, оглушение на ${battle.stunTurns ?? 5} ходов. Оглушённого пришельца можно взять живым и допросить`}
                   >
                     стан
                   </Btn>

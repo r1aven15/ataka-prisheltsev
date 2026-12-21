@@ -145,6 +145,12 @@ export interface BattleState {
   medkitHeal?: number;
   /** Изучена пси-защита: пси-удары Серых бьют по морали вдвое слабее. */
   psiShield?: boolean;
+  /** Дальность стан-луча в клетках: 5 по штату, 7 после «Резонатора». */
+  stunRange?: number;
+  /** Прибавка к шансу стан-луча в процентных пунктах. */
+  stunChanceBonus?: number;
+  /** На сколько ходов выключается пришелец. */
+  stunTurns?: number;
 }
 
 export interface Soldier {

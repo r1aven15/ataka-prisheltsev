@@ -36,6 +36,7 @@ import {
   normalizeSquad,
   readySoldiers,
   rosterBonus,
+  stunUpgrade,
   squadCapacity,
   squadForMission,
   startProduction,
@@ -491,6 +492,7 @@ export const useGame = create<GameStore>((set, get) => ({
         rosterBonus: rosterBonus(state.geo.completedResearch),
         medkitHeal: state.geo.completedResearch.includes('xeno_biology') ? MEDKIT_HEAL_IMPROVED : MEDKIT_HEAL,
         psiShield: state.geo.completedResearch.includes('psi_lab'),
+        stun: stunUpgrade(state.geo.completedResearch),
         missionName: country
           ? `Задание командного центра: ${country.name}`
           : state.geo.ufo?.crashed

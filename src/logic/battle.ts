@@ -58,6 +58,8 @@ export interface BattleOptions {
   psiShield?: boolean;
   /** Исследования подготовки: прибавка HP/TU/меткости/реакции всем бойцам отряда. */
   rosterBonus?: { hp?: number; tu?: number; aim?: number; reaction?: number };
+  /** «Резонатор стан-луча»: дальность, шанс и длительность оглушения. */
+  stun?: { range?: number; chance?: number; turns?: number };
 }
 
 /** Угроза, при которой пришельцы воюют «как есть», без поправок. */
@@ -66,12 +68,32 @@ export const BASE_THREAT = 2;
 /** Потеря морали от пси-удара Серого без пси-защиты. */
 export const PSI_MORALE_LOSS = 18;
 
+/** Точка высадки сверх штатных: ближайшая свободная клетка у последней из них. */
+function overflowSpawn(map: GameMap, taken: Set<string>): { x: number; y: number } {
+  const origin = map.spawn[map.spawn.length - 1] ?? { x: 2, y: map.h - 3 };
+  for (let r = 1; r < 12; r += 1) {
+    for (let dy = -r; dy <= r; dy += 1) {
+      for (let dx = -r; dx <= r; dx += 1) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = origin.x + dx;
+        const y = origin.y + dy;
+        if (!isWalkable(map, x, y) || taken.has(`${x}:${y}`)) continue;
+        return { x, y };
+      }
+    }
+  }
+  return origin;
+}
+
 export function createBattle(options: BattleOptions): BattleState {
   const map = options.map ?? generateMap({ seed: options.seed, missionName: options.missionName });
   const units: BattleUnit[] = [];
+  const taken = new Set<string>();
 
   options.soldiers.forEach((soldier, i) => {
-    const point = map.spawn[i % map.spawn.length];
+    // Шестой боец не всегда попадает в штатные точки высадки — ищем свободную рядом.
+    const point = i < map.spawn.length ? map.spawn[i] : overflowSpawn(map, taken);
+    taken.add(`${point.x}:${point.y}`);
     const weapon = registry.weapon(soldier.weaponId);
     const armor = registry.armor(soldier.armorId);
     const mags = soldier.items.find((it) => it.itemId === 'magazine')?.count ?? 0;
@@ -174,6 +196,9 @@ export function createBattle(options: BattleOptions): BattleState {
     contact: false,
     medkitHeal: options.medkitHeal ?? MEDKIT_HEAL,
     psiShield: options.psiShield ?? false,
+    stunRange: options.stun?.range ?? STUN_RANGE,
+    stunChanceBonus: options.stun?.chance ?? 0,
+    stunTurns: options.stun?.turns ?? STUN_TURNS,
     loot: {},
     threat
   };
@@ -496,11 +521,11 @@ export function stunChance(state: BattleState, shooterId: string, targetId: stri
   const target = state.units.find((u) => u.id === targetId);
   if (!shooter || !target) return 0;
   const dist = distance(shooter.x, shooter.y, target.x, target.y);
-  const chance = 62 + shooter.aim * 0.18 - Math.max(0, dist - 1) * 7;
+  const chance = 62 + shooter.aim * 0.18 + (state.stunChanceBonus ?? 0) - Math.max(0, dist - 1) * 7;
   return Math.round(Math.min(92, Math.max(20, chance)));
 }
 
-/** Стан-луч бьёт только по живому пришельцу в пяти клетках и по прямой видимости. */
+/** Стан-луч бьёт только по живому пришельцу в радиусе и по прямой видимости. */
 export function canStun(state: BattleState, shooterId: string, targetId: string): boolean {
   const shooter = state.units.find((u) => u.id === shooterId);
   const target = state.units.find((u) => u.id === targetId);
@@ -508,7 +533,7 @@ export function canStun(state: BattleState, shooterId: string, targetId: string)
   if (shooter.faction !== 'xcom' || target.faction !== 'alien') return false;
   if (isStunned(target)) return false;
   if (shooter.tu < STUN_TU) return false;
-  if (distance(shooter.x, shooter.y, target.x, target.y) > STUN_RANGE) return false;
+  if (distance(shooter.x, shooter.y, target.x, target.y) > (state.stunRange ?? STUN_RANGE)) return false;
   return hasLineOfSight(state.map, shooter, target);
 }
 
@@ -521,8 +546,9 @@ export function stunTarget(state: BattleState, shooterId: string, targetId: stri
   const target = state.units.find((u) => u.id === targetId);
   if (!shooter || !target) return { ok: false, hit: false, chance: 0, reason: 'нет цели' };
   if (isStunned(target)) return { ok: false, hit: false, chance: 0, reason: 'уже оглушён' };
-  if (distance(shooter.x, shooter.y, target.x, target.y) > STUN_RANGE) {
-    return { ok: false, hit: false, chance: 0, reason: `дальше ${STUN_RANGE} клеток` };
+  const range = state.stunRange ?? STUN_RANGE;
+  if (distance(shooter.x, shooter.y, target.x, target.y) > range) {
+    return { ok: false, hit: false, chance: 0, reason: `дальше ${range} клеток` };
   }
   if (!canStun(state, shooterId, targetId)) {
     return { ok: false, hit: false, chance: 0, reason: 'нет видимости или мало TU' };
@@ -540,9 +566,10 @@ export function stunTarget(state: BattleState, shooterId: string, targetId: stri
   });
 
   if (hit) {
-    target.stunTurns = STUN_TURNS;
+    const turns = state.stunTurns ?? STUN_TURNS;
+    target.stunTurns = turns;
     target.overwatch = false;
-    log(state, `${shooter.name}: стан-луч накрыл ${target.name} — оглушён на ${STUN_TURNS} ходов (шанс ${chance}%).`);
+    log(state, `${shooter.name}: стан-луч накрыл ${target.name} — оглушён на ${turns} ходов (шанс ${chance}%).`);
     checkOutcome(state);
     return { ok: true, hit: true, chance, log: `${target.name} оглушён` };
   }
