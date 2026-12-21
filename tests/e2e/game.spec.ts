@@ -1306,12 +1306,14 @@ test('стан-луч: пришельца берут живым, он пропу
         game.setState({
           battle: {
             ...battle,
+            // Бросок стана детерминирован seed'ом: без смены seed повтор был бы тем же промахом.
+            seed: battle.seed + 97 * (args.attempt + 1),
             units: battle.units.map((u: any) => (u.id === args.soldier ? { ...u, tu: u.maxTu } : u)),
             selectedId: args.soldier
           }
         });
         game.getState().stunAt(args.alien);
-      }, { soldier: setup.soldier, alien: setup.alien });
+      }, { soldier: setup.soldier, alien: setup.alien, attempt });
       await page.waitForTimeout(400);
       stunned = await page.evaluate(
         (id) => Boolean((window as unknown as { __GAME__: any }).__GAME__.getState().battle.units.find((u: any) => u.id === id)?.stunTurns),
