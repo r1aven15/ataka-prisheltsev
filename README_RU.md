@@ -73,7 +73,8 @@
 
 Скриншоты: `docs/screenshots/45-research-upgrades.png` (обе темы в «Науке»),
 `docs/screenshots/46-six-soldiers-squad.png` (счётчик 6 / 6), `docs/screenshots/47-six-soldiers-battle.png`
-(шесть бойцов на карте).
+(шесть бойцов на карте), `48-live-2.7.0-battle.png` и `49-live-2.7.0-geo.png` — живой прогон
+опубликованной сборки на GitHub Pages в портрете 412×915 (ошибок в консоли нет).
 
 ## Что нового в 2.6.0 — стан-луч: пришельца берут живым
 
