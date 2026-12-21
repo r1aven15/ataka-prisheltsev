@@ -15,11 +15,11 @@ import {
   stunChance,
   stunTarget
 } from '../../src/logic/battle';
-import { applyBattleReport, CONTAINMENT_CAPACITY, createGeo, missionCaptives } from '../../src/logic/geoscape';
+import { applyBattleReport, CONTAINMENT_CAPACITY, createGeo, missionCaptives, stunUpgrade } from '../../src/logic/geoscape';
 import type { BattleReport, BattleState } from '../../src/logic/types';
 
-const makeBattle = (seed = 7, alienIds: string[] = ['grey', 'grey']): BattleState =>
-  createBattle({ seed, soldiers: createGeo(seed).soldiers.slice(0, 3), alienIds });
+const makeBattle = (seed = 7, alienIds: string[] = ['grey', 'grey'], stun?: { range?: number; chance?: number; turns?: number }): BattleState =>
+  createBattle({ seed, soldiers: createGeo(seed).soldiers.slice(0, 3), alienIds, stun });
 
 /**
  * Ставит пришельца вплотную к бойцу и подбирает смещение, при котором стан-луч реально доступен:
@@ -60,6 +60,45 @@ describe('стан-луч', () => {
     expect(soldier.tu).toBe(tu - STUN_TU);
     expect(isStunned(alien)).toBe(true);
     expect(alien.alive).toBe(true);
+  });
+
+  it('«Резонатор стан-луча» даёт 7 клеток, +10 % шанса и 6 ходов', () => {
+    expect(stunUpgrade([])).toEqual({});
+    expect(stunUpgrade(['stun_amplifier'])).toEqual({ range: 7, chance: 10, turns: 6 });
+
+    const base = makeBattle();
+    const upgraded = makeBattle(7, ['grey', 'grey'], stunUpgrade(['stun_amplifier']));
+    expect(upgraded.stunRange).toBe(7);
+    expect(upgraded.stunTurns).toBe(6);
+
+    // Одна и та же расстановка: дальше и точнее, чем без резонатора.
+    for (const battle of [base, upgraded]) {
+      const soldier = battle.units.find((u) => u.faction === 'xcom')!;
+      const alien = battle.units.find((u) => u.faction === 'alien')!;
+      alien.x = soldier.x + 3;
+      alien.y = soldier.y;
+    }
+    const shot = (b: BattleState) => {
+      const soldier = b.units.find((u) => u.faction === 'xcom')!;
+      const alien = b.units.find((u) => u.faction === 'alien')!;
+      return stunChance(b, soldier.id, alien.id);
+    };
+    expect(shot(upgraded)).toBe(shot(base) + 10);
+
+    // Шестая клетка: без резонатора не достаёт, с резонатором — да.
+    const farBase = base.units.find((u) => u.faction === 'xcom')!;
+    const farAlien = base.units.find((u) => u.faction === 'alien')!;
+    farAlien.x = farBase.x + 6;
+    farAlien.y = farBase.y;
+    expect(stunTarget(base, farBase.id, farAlien.id).ok).toBe(false);
+    const farUp = upgraded.units.find((u) => u.faction === 'xcom')!;
+    const farTarget = upgraded.units.find((u) => u.faction === 'alien')!;
+    farTarget.x = farUp.x + 6;
+    farTarget.y = farUp.y;
+    farUp.tu = farUp.maxTu;
+    const res = stunTarget(upgraded, farUp.id, farTarget.id);
+    expect(res.ok).toBe(true);
+    if (res.hit) expect(farTarget.stunTurns).toBe(6);
   });
 
   it('шанс падает с расстоянием', () => {

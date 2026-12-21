@@ -55,6 +55,21 @@ describe('отряд на вылет', () => {
     expect(squadForMission(upgraded)).toHaveLength(5);
   });
 
+  it('«Десантный отсек Mk II» добавляет шестое место', () => {
+    const geo = geoWith({ completedResearch: ['squad_bay', 'squad_bay_2'] });
+    expect(squadCapacity(geo)).toBe(6);
+    expect(squadForMission(geo)).toHaveLength(6);
+    // Один «отсек Mk II» без первого яруса всё равно даёт место: темы складываются.
+    expect(squadCapacity(geoWith({ completedResearch: ['squad_bay_2'] }))).toBe(5);
+  });
+
+  it('шестеро бойцов высаживаются на разные клетки', () => {
+    const geo = geoWith({ completedResearch: ['squad_bay', 'squad_bay_2'] });
+    const battle = createBattle({ seed: 11, soldiers: squadForMission(geo), alienIds: ['grey'] });
+    const cells = new Set(battle.units.filter((u) => u.faction === 'xcom').map((u) => `${u.x}:${u.y}`));
+    expect(cells.size).toBe(6);
+  });
+
   it('список выбора обрезается по вместимости и чистится от чужих id', () => {
     const geo = geoWith();
     const ids = geo.soldiers.map((s) => s.id).concat(['нет-такого']);

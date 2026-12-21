@@ -662,9 +662,21 @@ export function readySoldiers(geo: GeoState): Soldier[] {
   return geo.soldiers.filter((s) => s.alive && !(s.injury && s.injury > 0));
 }
 
-/** Мест в отряде: четыре по штату, пятое даёт «Расширенный десантный отсек». */
+/**
+ * Мест в отряде: четыре по штату, пятое даёт «Расширенный десантный отсек»,
+ * шестое — «Десантный отсек Mk II».
+ */
 export function squadCapacity(geo: GeoState): number {
-  return SQUAD_BASE_CAPACITY + (geo.completedResearch.includes('squad_bay') ? 1 : 0);
+  let seats = SQUAD_BASE_CAPACITY;
+  if (geo.completedResearch.includes('squad_bay')) seats += 1;
+  if (geo.completedResearch.includes('squad_bay_2')) seats += 1;
+  return seats;
+}
+
+/** «Резонатор стан-луча»: дальше бьёт, чаще попадает, дольше держит. */
+export function stunUpgrade(completed: string[]): { range?: number; chance?: number; turns?: number } {
+  if (!completed.includes('stun_amplifier')) return {};
+  return { range: 7, chance: 10, turns: 6 };
 }
 
 /** Оставляет в списке только готовых к вылету и не больше вместимости. */

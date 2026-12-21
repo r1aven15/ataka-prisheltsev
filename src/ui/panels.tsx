@@ -113,6 +113,8 @@ function unlockName(id: string): string {
   if (id === 'plating') return 'композитные вставки (+12 HP)';
   if (id === 'neural') return 'нейроинтерфейс (+6 меткости)';
   if (id === 'squad_bay') return 'пятое место в отряде';
+  if (id === 'squad_bay_2') return 'шестое место в отряде';
+  if (id === 'stun_amplifier') return 'стан-луч: 7 клеток, +10 %, 6 ходов';
   const weapon = registry.get().weapons.find((w) => w.id === id);
   if (weapon) return weapon.name;
   const armor = registry.get().armor.find((a) => a.id === id);
@@ -390,7 +392,8 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
         <p><span className="text-ufo-accent">Движение:</span> тап по клетке — показывается путь и цена в TU.</p>
         <p><span className="text-ufo-accent">Стрельба:</span> «Выстрел» → тап по пришельцу (или тап по видимому пришельцу).</p>
         <p>
-          <span className="text-ufo-accent">Пленный:</span> «Стан» → тап по пришельцу в пяти клетках. Он оглушён на 5 ходов;
+          <span className="text-ufo-accent">Пленный:</span> «Стан» → тап по пришельцу в пяти клетках (семь после «Резонатора»).
+          Он оглушён на 5 ходов (6 после «Резонатора»);
           добейте остальных — оглушённый уйдёт в «Содержание» живым, его допрашивают в «Лаборатории».
         </p>
         <p><span className="text-ufo-accent">Камера:</span> свайп по пустому месту — панорама, щипок — зум.</p>

@@ -1103,6 +1103,51 @@ test('лазер: исследование открывает винтовку, 
   expect(errors).toHaveLength(0);
 });
 
+test('исследования расширяют отсек до шести мест и усиливают стан-луч', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  await page.goto('/');
+  await page.waitForTimeout(1200);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(800);
+
+  // Отсеки изучены: в сборах появляется шесть мест, и все шесть бойцов влезают.
+  await page.evaluate(() => {
+    const game = (window as unknown as { __GAME__: any }).__GAME__;
+    const geo = game.getState().geo;
+    game.setState({
+      seed: 99,
+      alienDelayMs: 0,
+      geo: { ...geo, completedResearch: ['laser_theory', 'ufo_nav', 'squad_bay', 'squad_bay_2', 'stun_amplifier'] }
+    });
+  });
+  await page.getByTestId('geo-start-mission').click();
+  await expect(page.getByTestId('squad-counter')).toContainText('6 / 6');
+  await page.getByTestId('squad-auto').click();
+  await expect(page.getByTestId('squad-counter')).toContainText('6 / 6');
+  await page.screenshot({ path: `${SHOTS}/46-six-soldiers-squad.png` });
+
+  await page.getByTestId('squad-launch').click();
+  await expect.poll(async () => (await readState(page)).battle !== null, { timeout: 15000 }).toBe(true);
+  await page.waitForTimeout(1500);
+
+  const squad = await page.evaluate(() => {
+    const battle = (window as unknown as { __GAME__: any }).__GAME__.getState().battle;
+    const soldiers = battle.units.filter((u: any) => u.faction === 'xcom');
+    return {
+      count: soldiers.length,
+      cells: new Set(soldiers.map((u: any) => `${u.x}:${u.y}`)).size,
+      stunRange: battle.stunRange,
+      stunTurns: battle.stunTurns,
+      stunBonus: battle.stunChanceBonus
+    };
+  });
+  expect(squad).toEqual({ count: 6, cells: 6, stunRange: 7, stunTurns: 6, stunBonus: 10 });
+  await expect(page.getByTestId('hud-stun')).toHaveAttribute('title', /дальность 7 клеток/);
+  await page.screenshot({ path: `${SHOTS}/47-six-soldiers-battle.png` });
+  expect(errors).toHaveLength(0);
+});
+
 test('сбор отряда: выбор бойцов, вместимость отсека и рюкзак перед вылетом', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
