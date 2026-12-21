@@ -25,6 +25,13 @@ export function ResultScreen() {
           <Stat label="Ходов в бою" value={report.turns} />
           <Stat label="Трофеи" value={`$${report.salvage}`} accent />
           <Stat label="В госпитале" value={report.wounded?.length ?? 0} />
+          {report.personnel && report.personnel.scientists + report.personnel.engineers > 0 && (
+            <Stat
+              label="Подкрепление штаба"
+              value={`учёных ${report.personnel.scientists}, инженеров ${report.personnel.engineers}`}
+              accent
+            />
+          )}
         </div>
 
         <p className="mt-2 text-[11px] leading-snug text-ufo-dim">

@@ -207,6 +207,30 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
   `checkForUpdate` берёт номер из названия, если тег не числовой (`tests/unit/updater.test.ts`).
 - Скриншоты для приёмки: `21-geo-mobile.png`, `24-battle-mobile.png` (360×800), `23-geo-mobile-412.png`.
 
+## 2.4.0 — угроза, награда специалистами, дальние гранаты, подтверждение смены бойца
+
+- **Уровень угрозы** — `threatLevel(geo)` в `geoscape.ts` (0…5: исследования / 2 + победы / 2 + лучшее
+  звание / 2). `startMission` передаёт его в `createBattle({ threat })`, бой хранит `state.threat`.
+  Поправки к пришельцам живут в `createBattle`: меткость ±5 за уровень, реакция ±3, здоровье ×(1 + 0.09·уровень).
+  `BASE_THREAT = 2` — «нейтральные» характеристики; тесты без `threat` получают их.
+- **Пришельцы «медлят»** в `alienAct` при `threat ≤ 1` (35 % / 18 % ходов): пишут в лог «медлит» и уходят
+  в наблюдение. Сид от `seed + turn + позиции`, поэтому повторяемо.
+- **Дальность гранаты** — `GRENADE_RANGE = 12` (было 8), `GrenadeResult.reason` объясняет промах по
+  дальности; `gameStore.throwGrenadeAt` показывает `reason` в тосте. Не возвращайте литерал 8.
+- **Подтверждение смены бойца** — в сторе: `requestSelect`, `requestNext`, `confirmSwitch`,
+  `cancelSwitch`, поле `pendingSwitch`; порог `SWITCH_CONFIRM_TU = 20`. HUD (`BattleHud`) не вызывает
+  `selectUnit` напрямую: только `requestSelect`/`requestNext`, полоска `hud-switch-confirm`
+  (`hud-switch-yes` / `hud-confirm-cancel`, автоотмена 6 с, `Esc`). `Tab` тоже спрашивает.
+  e2e после `hud-next` обязан подтвердить переключение.
+- **Темп**: `RESEARCH_MINUTES_PER_POINT = PRODUCTION_MINUTES_PER_POINT = 12` (было 60),
+  `PRODUCTION_TARGET = 60`. Прогнозы — `researchEta` / `productionEta`, в окнах
+  `research-eta` и `workshop-eta`.
+- **Награда специалистами** — `missionPersonnel(geo, report)` (2 + контракт страны + без потерь),
+  делится 50/50 детерминированно. `finishBattle` кладёт результат в `report.personnel`,
+  `applyBattleReport` прибавляет людей в `geo.scientists/engineers` и пишет строку в журнал.
+- **Масштаб миссий** начинается с двух пришельцев (`missionEnemies`), растёт +1 за две операции,
+  Мутон — после семи. Юнит-тесты `mods.test.ts` проверяют рост, а не точные числа.
+
 ## 2.3.0 — рюкзак-«манекен», зажигательная граната, подтверждение хода
 
 - **Рюкзак живёт в `src/ui/LoadoutPanel.tsx`**, иконки — в `src/ui/weaponIcons.tsx`

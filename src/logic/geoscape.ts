@@ -2,7 +2,7 @@
 import { makeRng } from './rng';
 import { registry } from './registry';
 import { autoEquip } from './loadout';
-import { applyPromotion } from './ranks';
+import { applyPromotion, rankIndexForXp, soldierXp } from './ranks';
 import type { BattleReport, Country, GeoState, ResearchNode, Soldier, UfoContact } from './types';
 
 const NAMES: { name: string; female?: boolean }[] = [
@@ -37,14 +37,51 @@ export function createCountries(): Country[] {
   return COUNTRY_SEEDS.map((country) => ({ ...country, missions: 0, saved: 0 }));
 }
 
-/** Сколько и каких пришельцев высадится на задание: чем больше миссий, тем плотнее оборона. */
+/** Сколько игровых минут один специалист тратит на единицу прогресса: было 60, стало 12 — впятеро быстрее. */
+export const RESEARCH_MINUTES_PER_POINT = 12;
+export const PRODUCTION_MINUTES_PER_POINT = 12;
+/** Готовность единицы снаряжения в мастерской, как и раньше. */
+export const PRODUCTION_TARGET = 60;
+
+/** Через сколько игровых минут закончится текущее исследование (null — если ничего не идёт). */
+export function researchEta(geo: GeoState): number | null {
+  if (!geo.research) return null;
+  const node = registry.researchNode(geo.research.id);
+  if (!node || geo.scientists <= 0) return null;
+  const left = Math.max(0, node.cost - geo.research.progress);
+  return Math.ceil((left * RESEARCH_MINUTES_PER_POINT) / geo.scientists);
+}
+
+/** Через сколько игровых минут мастерская выпустит текущий предмет. */
+export function productionEta(geo: GeoState): number | null {
+  if (!geo.production) return null;
+  if (geo.engineers <= 0) return null;
+  const left = Math.max(0, PRODUCTION_TARGET - geo.production.progress);
+  return Math.ceil((left * PRODUCTION_MINUTES_PER_POINT) / geo.engineers);
+}
+
+/**
+ * Уровень угрозы 0…5: считается по исследованиям, победам и лучшему званию бойцов.
+ * Раньше пришельцы были одинаково злыми с первого дня — теперь они набирают силу вместе с базой.
+ */
+export function threatLevel(geo: GeoState): number {
+  const research = Math.floor(geo.completedResearch.length / 2);
+  const wins = Math.floor(geo.stats.wins / 2);
+  const bestRank = geo.soldiers.reduce((best, soldier) => Math.max(best, rankIndexForXp(soldierXp(soldier))), 0);
+  return Math.max(0, Math.min(5, research + wins + Math.floor(bestRank / 2)));
+}
+
+/** Сколько и каких пришельцев высадится на задание: сначала двое, к финалу — до шести. */
 export function missionEnemies(geo: GeoState): string[] {
   const progress = geo.stats.missions + geo.stats.wins;
-  const count = Math.min(6, 3 + Math.floor(progress / 3) + (progress >= 5 ? 1 : 0) + (geo.difficulty === 'сложно' ? 1 : 0));
-  const list = ['grey', 'grey', 'brute'];
+  const count = Math.min(6, 2 + Math.floor(progress / 2) + (progress >= 6 ? 1 : 0) + (geo.difficulty === 'сложно' ? 1 : 0));
+  const list = ['grey', 'grey'];
   // Тяжёлые типы приходят раньше «заполнения» Серыми, иначе лимит в шесть вытесняет новичков.
+  if (progress >= 2) list.push('brute');
+  if (progress >= 4) list.push('grey');
+  if (progress >= 6) list.push('brute');
   if (progress >= 7) list.push('muton');
-  if (progress >= 5) list.push('brute');
+  if (progress >= 9) list.push('muton');
   while (list.length < count) list.push('grey');
   return list.slice(0, count);
 }
@@ -233,7 +270,7 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
   if (next.research) {
     const node = registry.researchNode(next.research.id);
     if (node) {
-      next.research = { ...next.research, progress: next.research.progress + (next.scientists * minutes) / 60 };
+      next.research = { ...next.research, progress: next.research.progress + (next.scientists * minutes) / RESEARCH_MINUTES_PER_POINT };
       if (next.research.progress >= node.cost) {
         next.completedResearch = [...next.completedResearch, node.id];
         next.log.unshift(`Исследование завершено: ${node.name}. ${node.unlocks.length ? 'Открыт доступ к новому снаряжению.' : ''}`);
@@ -246,8 +283,8 @@ export function advanceTime(geo: GeoState, minutes: number, seed = 1): GeoState 
   if (next.production) {
     const id = next.production.itemId;
     const entry = productionCatalog(next).find((item) => item.id === id);
-    next.production = { ...next.production, progress: next.production.progress + (next.engineers * minutes) / 60 };
-    if (next.production.progress >= 60) {
+    next.production = { ...next.production, progress: next.production.progress + (next.engineers * minutes) / PRODUCTION_MINUTES_PER_POINT };
+    if (next.production.progress >= PRODUCTION_TARGET) {
       next.storage = { ...next.storage, [id]: (next.storage[id] ?? 0) + 1 };
       next.log.unshift(`Мастерская выпустила: ${entry?.name ?? id}.`);
       next.production = null;
@@ -521,6 +558,19 @@ export function updateSoldier(geo: GeoState, soldier: Soldier): GeoState {
 /** Сколько минут боец лечится после эвакуации раненым: двое суток. */
 export const INJURY_MINUTES = 2880;
 
+/**
+ * Подкрепление из штаба за операцию: учёные и инженеры делятся 50/50.
+ * Состав детерминирован (сид от номера миссии), поэтому отчёт и база всегда совпадают.
+ */
+export function missionPersonnel(geo: GeoState, report: BattleReport): { scientists: number; engineers: number } {
+  if (report.outcome !== 'win') return { scientists: 0, engineers: 0 };
+  const count = 2 + (report.countryId ? 1 : 0) + (report.losses === 0 ? 1 : 0);
+  const rng = makeRng(geo.stats.missions * 7919 + report.kills * 131 + report.turns * 17 + 3);
+  let scientists = 0;
+  for (let i = 0; i < count; i++) if (rng.next() < 0.5) scientists += 1;
+  return { scientists, engineers: count - scientists };
+}
+
 export function applyBattleReport(geo: GeoState, report: BattleReport, battleKills: Record<string, number>): GeoState {
   const wounded = new Set(report.wounded ?? []);
   const soldiers = geo.soldiers.map((s) => {
@@ -558,12 +608,15 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
   });
 
   const reward = win && mission ? mission.reward : 0;
+  const personnel = report.personnel ?? missionPersonnel(geo, report);
 
   return {
     ...geo,
     soldiers,
     storage,
     countries,
+    scientists: geo.scientists + personnel.scientists,
+    engineers: geo.engineers + personnel.engineers,
     money: geo.money + report.salvage + reward,
     ufo: null,
     stats: {
@@ -575,6 +628,9 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
     },
     log: [
       `${report.missionName}: ${win ? 'победа' : 'поражение'}. Убито пришельцев: ${report.kills}, потери: ${report.losses}. Трофеи: $${report.salvage}.`,
+      ...(personnel.scientists + personnel.engineers > 0
+        ? [`Штаб перевёл в базу: учёных +${personnel.scientists}, инженеров +${personnel.engineers}.`]
+        : []),
       ...(mission
         ? [
             win

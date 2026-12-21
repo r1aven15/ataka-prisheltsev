@@ -131,7 +131,8 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
     const before = await readState(page);
     expect(before.screen).toBe('battle');
     expect(before.battle?.units.filter((unit) => unit.faction === 'xcom')).toHaveLength(4);
-    expect(before.battle?.units.filter((unit) => unit.faction === 'alien')).toHaveLength(3);
+    // Первый бой намеренно лёгкий: штаб высаживает двоих пришельцев.
+    expect(before.battle?.units.filter((unit) => unit.faction === 'alien')).toHaveLength(2);
 
     // Перемещение по тапу на клетку: ищем точки экрана, где луч попадает в ровную свободную клетку.
     const selected = before.battle!.units.find((unit) => unit.id === before.battle!.selectedId)!;
@@ -243,13 +244,18 @@ test.describe('АТАКА ПРИШЕЛЬЦЕВ — сквозной сценар
 
     const first = await page.evaluate(() => (window as unknown as { __GAME__: any }).__GAME__.getState().battle.selectedId);
     await page.getByTestId('hud-next').click();
+    // Смена бойца с остатком TU спрашивает подтверждение: ход бойца не должен сгорать случайно.
+    await expect(page.getByTestId('hud-switch-confirm')).toBeVisible();
+    await page.getByTestId('hud-switch-yes').click();
+    await page.waitForTimeout(150);
     const second = await page.evaluate(() => (window as unknown as { __GAME__: any }).__GAME__.getState().battle.selectedId);
     expect(second).not.toBe(first);
 
     await page.keyboard.press('Tab');
-    await page.waitForTimeout(150);
+    await expect(page.getByTestId('hud-switch-confirm')).toBeVisible();
+    await page.getByTestId('hud-confirm-cancel').click();
     const third = await page.evaluate(() => (window as unknown as { __GAME__: any }).__GAME__.getState().battle.selectedId);
-    expect(third).not.toBe(second);
+    expect(third).toBe(second);
 
     await page.screenshot({ path: `${SHOTS}/09-turn-banner.png` });
   });
@@ -945,4 +951,77 @@ test('моды: окно показывает состояние и перечи
   expect(example.weapon.id).toBe('arc_rifle');
   expect(typeof example.weapon.damage).toBe('number');
   expect(errors).toHaveLength(0);
+});
+
+test('граната летит на 12 клеток, бойца меняют только с подтверждением', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForTimeout(800);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(1200);
+  await page.getByTestId('geo-start-mission').click();
+  await expect(page.getByTestId('battle-stage')).toBeVisible();
+  await page.waitForTimeout(1500);
+
+  // Дальность: бросок на 12 клеток проходит, на 13 — отказ с объяснением дистанции.
+  const near = await page.evaluate(() => {
+    const game = (window as unknown as { __GAME__: any }).__GAME__;
+    const battle = game.getState().battle;
+    const unit = battle.units.find((u: any) => u.id === battle.selectedId);
+    unit.grenades = 2;
+    unit.tu = unit.maxTu;
+    game.getState().throwGrenadeAt(unit.x + 12, unit.y, 'frag');
+    const after = game.getState().battle.units.find((u: any) => u.id === unit.id);
+    return { grenades: after.grenades, tu: after.tu };
+  });
+  expect(near.grenades).toBe(1);
+  expect(near.tu).toBeLessThan(50);
+
+  const far = await page.evaluate(() => {
+    const game = (window as unknown as { __GAME__: any }).__GAME__;
+    const battle = game.getState().battle;
+    const unit = battle.units.find((u: any) => u.id === battle.selectedId);
+    unit.tu = unit.maxTu;
+    const before = unit.grenades;
+    game.getState().throwGrenadeAt(unit.x + 13, unit.y, 'frag');
+    const state = game.getState();
+    const after = state.battle.units.find((u: any) => u.id === unit.id);
+    return { before, after: after.grenades, toast: state.toasts.at(-1)?.text ?? '' };
+  });
+  expect(far.after).toBe(far.before);
+  expect(far.toast).toContain('12');
+
+  // Смена бойца: у текущего остались TU — сначала спрашиваем.
+  const first = (await readState(page)).battle!.selectedId;
+  await page.getByTestId('hud-next').click();
+  await expect(page.getByTestId('hud-switch-confirm')).toBeVisible();
+  await expect(page.getByTestId('hud-switch-confirm')).toContainText(/TU/);
+  await page.screenshot({ path: `${SHOTS}/36-switch-confirm.png` });
+  await page.getByTestId('hud-confirm-cancel').click();
+  await expect(page.getByTestId('hud-switch-confirm')).toHaveCount(0);
+  expect((await readState(page)).battle!.selectedId).toBe(first);
+
+  await page.getByTestId('hud-next').click();
+  await page.getByTestId('hud-switch-yes').click();
+  await page.waitForTimeout(200);
+  expect((await readState(page)).battle!.selectedId).not.toBe(first);
+});
+
+test('исследование показывает срок и идёт впятеро быстрее', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForTimeout(800);
+  await page.getByTestId('menu-new-game').click();
+  await page.waitForTimeout(1200);
+  await page.getByTestId('geo-research').click();
+  await expect(page.getByTestId('panel-research')).toBeVisible();
+  await page.getByTestId('research-xeno_biology').click();
+  await expect(page.getByTestId('research-eta')).toContainText('минут');
+
+  const progress = await page.evaluate(() => {
+    const game = (window as unknown as { __GAME__: any }).__GAME__;
+    const before = game.getState().geo.research.progress;
+    game.getState().advance(60);
+    return { before, after: game.getState().geo.research?.progress ?? 999 };
+  });
+  // 6 учёных × 60 минут / 12 = 30 очков за игровой час.
+  expect(progress.after - progress.before).toBeCloseTo(30, 0);
 });

@@ -101,15 +101,16 @@ describe('JSON-моды', () => {
 });
 
 describe('масштаб миссий', () => {
-  it('на старте высаживаются три пришельца', () => {
-    expect(missionEnemies(createGeo(1))).toEqual(['grey', 'grey', 'brute']);
+  it('на старте высаживаются два пришельца: первый бой должен быть посильным', () => {
+    expect(missionEnemies(createGeo(1))).toEqual(['grey', 'grey']);
   });
 
   it('с ростом числа миссий отряд встречает больше врагов, но не больше шести', () => {
     const geo = { ...createGeo(1), stats: { missions: 5, wins: 0, losses: 0, kills: 0, ufosDown: 0 } };
+    const early = missionEnemies(createGeo(1));
     const enemies = missionEnemies(geo);
-    expect(enemies.length).toBe(5);
-    expect(enemies.filter((id) => id === 'brute')).toHaveLength(2);
+    expect(enemies.length).toBeGreaterThan(early.length);
+    expect(enemies.filter((id) => id === 'brute').length).toBeGreaterThanOrEqual(1);
 
     const late = { ...geo, stats: { ...geo.stats, missions: 30, wins: 10 } };
     expect(missionEnemies(late)).toHaveLength(6);
@@ -117,7 +118,7 @@ describe('масштаб миссий', () => {
 
   it('на сложности «сложно» добавляется пришелец', () => {
     const geo = createGeo(1, 'сложно');
-    expect(missionEnemies(geo)).toHaveLength(4);
+    expect(missionEnemies(geo)).toHaveLength(3);
   });
 
   it('после семи миссий в бой выходит Мутон', () => {

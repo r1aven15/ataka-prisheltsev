@@ -1,7 +1,15 @@
 /** Панели базы: склад трофеев, мастерская, ангар со спутниками, проверка обновлений. */
 import { useState } from 'react';
 import { registry } from '../logic/registry';
-import { UPGRADES, bestReadyAircraft, productionCatalog, radarRange, shipDamage } from '../logic/geoscape';
+import {
+  PRODUCTION_TARGET,
+  UPGRADES,
+  bestReadyAircraft,
+  productionCatalog,
+  productionEta,
+  radarRange,
+  shipDamage
+} from '../logic/geoscape';
 import { APK_MIRROR_URL, APP_VERSION, checkForUpdate, openExternal, type UpdateInfo } from '../logic/updater';
 import { useGame } from '../store/gameStore';
 import { Bar, Btn, Divider, Panel, Stat, Tag } from './common';
@@ -56,6 +64,7 @@ export function WorkshopPanel({ onClose }: { onClose: () => void }) {
   const produce = useGame((s) => s.produce);
   const catalog = productionCatalog(geo);
   const current = geo.production ? catalog.find((entry) => entry.id === geo.production!.itemId) : null;
+  const eta = productionEta(geo);
 
   return (
     <Panel
@@ -72,8 +81,11 @@ export function WorkshopPanel({ onClose }: { onClose: () => void }) {
             <Tag tone="accent">в работе</Tag>
           </div>
           <div className="mt-1.5">
-            <Bar label="Готовность" value={geo.production.progress} max={60} />
+            <Bar label="Готовность" value={geo.production.progress} max={PRODUCTION_TARGET} />
           </div>
+          <p className="mt-1 font-mono text-[10px] text-ufo-dim" data-testid="workshop-eta">
+            {eta === null ? 'нужны инженеры' : `останется ~${eta} игровых минут`}
+          </p>
         </div>
       )}
       <div className="space-y-1.5">

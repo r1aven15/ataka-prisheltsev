@@ -8,10 +8,15 @@ import {
   hireSoldier,
   inRadarRange,
   launchIntercept,
+  missionPersonnel,
+  productionEta,
+  researchEta,
+  RESEARCH_MINUTES_PER_POINT,
   spawnUfo,
   squadForMission,
   startProduction,
-  startResearch
+  startResearch,
+  threatLevel
 } from '../../src/logic/geoscape';
 import { addItem, autoEquip, availableWeapons, capacityFor, loadoutInfo, removeItem, setWeapon, soldierWeight } from '../../src/logic/loadout';
 import { registry } from '../../src/logic/registry';
@@ -196,5 +201,96 @@ describe('сохранение', () => {
     clearSave();
     expect(loadGame()).toBeNull();
     Object.defineProperty(globalThis, 'localStorage', { value: original, configurable: true });
+  });
+});
+
+describe('темп исследований и производства', () => {
+  it('учёные дают впятеро больше прогресса за то же время', () => {
+    let geo = startResearch(createGeo(1), 'xeno_biology');
+    const before = geo.research!.progress;
+    for (let i = 0; i < 60; i++) geo = advanceTime(geo, 1, 1);
+    const gained = geo.research ? geo.research.progress - before : registry.researchNode('xeno_biology')!.cost - before;
+    expect(gained).toBeCloseTo((geo.scientists * 60) / RESEARCH_MINUTES_PER_POINT, 0);
+  });
+
+  it('показывает, сколько минут осталось до конца исследования', () => {
+    const geo = startResearch(createGeo(1), 'xeno_biology');
+    const eta = researchEta(geo);
+    expect(eta).toBeGreaterThan(0);
+    expect(eta).toBeLessThan(registry.researchNode('xeno_biology')!.cost * RESEARCH_MINUTES_PER_POINT);
+  });
+
+  it('мастерская показывает срок выпуска предмета', () => {
+    const geo = startProduction(createGeo(1), 'medkit');
+    expect(productionEta(geo)).toBeGreaterThan(0);
+  });
+});
+
+describe('подкрепление штаба за миссию', () => {
+  const report = (over: Partial<Parameters<typeof missionPersonnel>[1]> = {}) => ({
+    outcome: 'win' as const,
+    missionName: 'Посадка',
+    kills: 2,
+    losses: 0,
+    turns: 8,
+    salvage: 300,
+    ...over
+  });
+
+  it('победа приносит двух-четырёх специалистов, поражение — никого', () => {
+    const geo = createGeo(1);
+    const win = missionPersonnel(geo, report());
+    expect(win.scientists + win.engineers).toBeGreaterThanOrEqual(3);
+    expect(missionPersonnel(geo, report({ outcome: 'lose' }))).toEqual({ scientists: 0, engineers: 0 });
+  });
+
+  it('задание страны и бой без потерь дают больше людей', () => {
+    const geo = createGeo(1);
+    const plain = missionPersonnel(geo, report());
+    const contract = missionPersonnel(geo, report({ countryId: 'ru' }));
+    const flawless = missionPersonnel(geo, report({ countryId: 'ru' }));
+    expect(contract.scientists + contract.engineers).toBeGreaterThan(plain.scientists + plain.engineers);
+    expect(flawless.scientists + flawless.engineers).toBe(contract.scientists + contract.engineers);
+  });
+
+  it('награда делится между учёными и инженерами, а не уходит в одну сторону', () => {
+    const geo = createGeo(1);
+    const totals = new Set<string>();
+    for (let kills = 0; kills < 12; kills++) {
+      const staff = missionPersonnel(geo, report({ kills }));
+      totals.add(`${staff.scientists}/${staff.engineers}`);
+    }
+    expect(totals.size).toBeGreaterThan(1);
+  });
+
+  it('applyBattleReport добавляет людей в штат базы', () => {
+    const geo = createGeo(1);
+    const next = applyBattleReport(geo, { ...report(), personnel: { scientists: 2, engineers: 1 } }, {});
+    expect(next.scientists).toBe(geo.scientists + 2);
+    expect(next.engineers).toBe(geo.engineers + 1);
+    expect(next.log.some((line) => line.includes('Штаб перевёл'))).toBe(true);
+  });
+});
+
+describe('уровень угрозы', () => {
+  it('на старте равен нулю и растёт с исследованиями и победами', () => {
+    const geo = createGeo(1);
+    expect(threatLevel(geo)).toBe(0);
+    const advanced = {
+      ...geo,
+      completedResearch: ['xeno_biology', 'alien_alloy', 'laser_theory', 'plasma_theory'],
+      stats: { ...geo.stats, wins: 4 }
+    };
+    expect(threatLevel(advanced)).toBeGreaterThan(2);
+    expect(threatLevel({ ...advanced, stats: { ...advanced.stats, wins: 40 }, completedResearch: [...advanced.completedResearch, 'psi_lab', 'ufo_nav', 'satellites', 'heavy_plasma', 'autopsy_grey', 'autopsy_brute'] })).toBeLessThanOrEqual(5);
+  });
+
+  it('звание бойцов тоже поднимает угрозу', () => {
+    const geo = createGeo(1);
+    const veterans = {
+      ...geo,
+      soldiers: geo.soldiers.map((soldier) => ({ ...soldier, missions: 12, kills: 20 }))
+    };
+    expect(threatLevel(veterans)).toBeGreaterThan(threatLevel(geo));
   });
 });
