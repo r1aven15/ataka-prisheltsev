@@ -69,7 +69,8 @@
   и один за бой без потерь), делит их 50/50 между учёными и инженерами и пишет об этом в журнал базы
   и на экран результатов.
 
-Скриншот: `docs/screenshots/36-switch-confirm.png` (подтверждение смены бойца на телефоне).
+Скриншоты: `docs/screenshots/36-switch-confirm.png` (подтверждение в альбомной ориентации),
+`docs/screenshots/37-switch-confirm-portrait.png` (портрет 412×915 — полоска висит над HUD и не накрывает статы).
 
 ## Что нового в 2.3.0 — рюкзак-«манекен» и подтверждение хода
 
@@ -359,7 +360,7 @@ npm run test:e2e     # Playwright: меню → глобус → бой → хо
 SHA-256 этой сборки:
 
 ```
-39de049584243287925809fc9db054a4bd6847a0e2d489596295fb7740ecea61  app-release.apk
+d0a8fb269b966fe4dc7d727d109cb31043fca9a05275a942de0b1f1a21b6f052  app-release.apk
 15db793e1ab053bd5c8ee4d2038076e1d717d6d4201df8334f573fea18b2fe82  app-debug.apk
 ```
 

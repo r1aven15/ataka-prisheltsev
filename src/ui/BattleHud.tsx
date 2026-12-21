@@ -159,6 +159,9 @@ export function BattleHud() {
   const confirmSwitch = useGame((s) => s.confirmSwitch);
   const cancelSwitch = useGame((s) => s.cancelSwitch);
   const pendingSwitch = useGame((s) => s.pendingSwitch);
+  // Полоски подтверждения висят над нижним HUD: высоту меряем, иначе в портрете они накрывают статы.
+  const footerRef = useRef<HTMLElement | null>(null);
+  const [footerHeight, setFooterHeight] = useState(120);
   const endTurn = useGame((s) => s.endTurn);
   const reloadWeapon = useGame((s) => s.reloadWeapon);
   const useMedkit = useGame((s) => s.useMedkit);
@@ -212,6 +215,15 @@ export function BattleHud() {
         downedSeen.current.delete(unit.id);
       }
     }
+  }, [battle]);
+
+  useEffect(() => {
+    const footer = footerRef.current;
+    if (!footer) return;
+    const observer = new ResizeObserver(() => setFooterHeight(footer.offsetHeight));
+    observer.observe(footer);
+    setFooterHeight(footer.offsetHeight);
+    return () => observer.disconnect();
   }, [battle]);
 
   useEffect(() => {
@@ -483,7 +495,7 @@ export function BattleHud() {
         </div>
 
         {/* HUD: две плотные строки — карта должна занимать максимум экрана */}
-        <footer className="pointer-events-auto border-t border-ufo-line/80 bg-ufo-deep/92 backdrop-blur">
+        <footer ref={footerRef} className="pointer-events-auto border-t border-ufo-line/80 bg-ufo-deep/92 backdrop-blur">
           {compact ? (
             <div className="flex items-center gap-2 px-1.5 py-1" data-testid="hud-compact">
               <button
@@ -731,7 +743,11 @@ export function BattleHud() {
       </div>
 
       {pendingSwitch && switchTarget && currentUnit && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+120px)] z-40 flex justify-center px-2" data-testid="hud-switch-confirm">
+        <div
+          className="pointer-events-none absolute inset-x-0 z-40 flex justify-center px-2"
+          style={{ bottom: `calc(env(safe-area-inset-bottom) + ${footerHeight + 8}px)` }}
+          data-testid="hud-switch-confirm"
+        >
           <div className="pointer-events-auto flex max-w-[420px] flex-wrap items-center justify-center gap-2 border border-ufo-accent/70 bg-ufo-deep/95 px-3 py-2 shadow-lg backdrop-blur-sm">
             <span className="text-[11px] leading-snug text-ufo-text">
               У {currentUnit.name.split(' ')[0]} осталось {currentUnit.tu} TU. Передать ход {switchTarget.name.split(' ')[0]}?
@@ -749,7 +765,11 @@ export function BattleHud() {
       )}
 
       {confirm && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+120px)] z-40 flex justify-center px-2" data-testid="hud-confirm">
+        <div
+          className="pointer-events-none absolute inset-x-0 z-40 flex justify-center px-2"
+          style={{ bottom: `calc(env(safe-area-inset-bottom) + ${footerHeight + 8}px)` }}
+          data-testid="hud-confirm"
+        >
           <div className="pointer-events-auto flex max-w-[420px] flex-wrap items-center justify-center gap-2 border border-ufo-warm/70 bg-ufo-deep/95 px-3 py-2 shadow-lg backdrop-blur-sm">
             <span className="text-[11px] leading-snug text-ufo-text">
               {confirm === 'end'

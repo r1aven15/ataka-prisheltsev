@@ -221,7 +221,9 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
   `cancelSwitch`, поле `pendingSwitch`; порог `SWITCH_CONFIRM_TU = 20`. HUD (`BattleHud`) не вызывает
   `selectUnit` напрямую: только `requestSelect`/`requestNext`, полоска `hud-switch-confirm`
   (`hud-switch-yes` / `hud-confirm-cancel`, автоотмена 6 с, `Esc`). `Tab` тоже спрашивает.
-  e2e после `hud-next` обязан подтвердить переключение.
+  e2e после `hud-next` обязан подтвердить переключение. Полоски `hud-switch-confirm`/`hud-confirm`
+  позиционируются по `footerHeight` (ResizeObserver на `<footer>`): фиксированные 120 px в портрете
+  накрывали статы бойца.
 - **Темп**: `RESEARCH_MINUTES_PER_POINT = PRODUCTION_MINUTES_PER_POINT = 12` (было 60),
   `PRODUCTION_TARGET = 60`. Прогнозы — `researchEta` / `productionEta`, в окнах
   `research-eta` и `workshop-eta`.
