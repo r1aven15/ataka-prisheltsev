@@ -353,3 +353,7 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
 - Тесты: `roster.test.ts` (6 мест, 6 разных клеток высадки), `stun.test.ts` (дальность, +10 % шанса,
   6 ходов), e2e «исследования расширяют отсек…».
 - versionCode 17 / versionName 2.7.0.
+- **Проверка живой сборки**: headless-скриншоты тактической карты чёрные без
+  `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader` — те же флаги, что в
+  `playwright.config.ts`. Мини-карта и HUD рисуются и без WebGL, поэтому «пустая» карта сразу
+  означает отсутствие swiftshader, а не баг рендера.
