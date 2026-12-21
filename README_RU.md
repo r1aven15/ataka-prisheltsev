@@ -353,15 +353,15 @@ npm run test:e2e     # Playwright: меню → глобус → бой → хо
 
 | Файл | Что это |
 | --- | --- |
-| `dist/android/app-release.apk` | **основной вариант**: подписанный release, `ru.ataka.prisheltsev`, 2.4.0 (versionCode 12), 3 644 382 байт |
+| `dist/android/app-release.apk` | **основной вариант**: подписанный release, `ru.ataka.prisheltsev`, 2.4.0 (versionCode 12), 3 644 432 байт |
 | `SHA256SUMS.txt` | контрольные суммы рядом с APK (в релизе, на зеркале и в репозитории) |
-| `dist/android/app-debug.apk` | резервный вариант: debug-подпись, 4 601 204 байт |
+| `dist/android/app-debug.apk` | резервный вариант: debug-подпись, 4 601 188 байт |
 
 SHA-256 этой сборки:
 
 ```
-d0a8fb269b966fe4dc7d727d109cb31043fca9a05275a942de0b1f1a21b6f052  app-release.apk
-15db793e1ab053bd5c8ee4d2038076e1d717d6d4201df8334f573fea18b2fe82  app-debug.apk
+96125fcc17dfbb7097f82ec428af6999cd8778279023ec2820d4da5ba8825c6d  app-release.apk
+d947090cea4121652f194b0797fbbc1c8a0a45401b24322bdec5f9b2d21eea58  app-debug.apk
 ```
 
 Сертификат подписи у release и debug один и тот же (`19774fb4…402c18`), поэтому обновление ставится
