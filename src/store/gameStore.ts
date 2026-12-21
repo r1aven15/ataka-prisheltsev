@@ -32,6 +32,10 @@ import {
   createGeo,
   hireSoldier,
   launchIntercept,
+  normalizeSquad,
+  readySoldiers,
+  rosterBonus,
+  squadCapacity,
   squadForMission,
   startProduction,
   researchBlocker,
@@ -42,6 +46,7 @@ import {
   missionEnemies,
   missionPersonnel,
   startResearch,
+  interrogate,
   threatLevel,
   updateSoldier
 } from '../logic/geoscape';
@@ -76,6 +81,8 @@ interface GameStore {
   mods: { names: string[]; issues: ModIssue[]; loaded: boolean };
   /** Время последнего автосохранения (мс) — для индикатора в интерфейсе. */
   savedAt: number | null;
+  /** Окно сбора отряда перед вылетом; страна — для контракта командного центра. */
+  squadPicker: { countryId?: string } | null;
 
   newGame: (difficulty?: 'норма' | 'сложно') => void;
   continueGame: () => boolean;
@@ -100,6 +107,15 @@ interface GameStore {
 
   /** Запуск задания: без страны — обычный перехват, со страной — контракт командного центра. */
   startMission: (countryId?: string) => void;
+  openSquadPicker: (countryId?: string) => void;
+  closeSquadPicker: () => void;
+  /** Включить/выключить бойца в отряде на вылет. */
+  toggleSquadMember: (soldierId: string) => void;
+  /** Собрать отряд автоматически: самые опытные готовые бойцы. */
+  autoSquad: () => void;
+  clearSquad: () => void;
+  /** Допрос пленного в лаборатории. */
+  interrogateCaptive: (species: string) => void;
   marketBuyItem: (id: string) => void;
   marketSellItem: (id: string) => void;
   toggleOverwatch: () => void;
@@ -191,6 +207,7 @@ export const useGame = create<GameStore>((set, get) => ({
   loading: false,
   mods: { names: [], issues: [], loaded: false },
   savedAt: null,
+  squadPicker: null,
 
   loadMods: async () => {
     const result = await fetchMods();
@@ -224,8 +241,14 @@ export const useGame = create<GameStore>((set, get) => ({
   continueGame: () => {
     const data = loadGame();
     if (!data) return false;
+    // Старые сохранения без отряда и пленных: поля досоздаём, выбор чистим от выбывших.
+    const geo: GeoState = {
+      ...data.geo,
+      squadIds: normalizeSquad(data.geo, data.geo.squadIds ?? []),
+      captives: data.geo.captives ?? {}
+    };
     set({
-      geo: data.geo,
+      geo,
       battle: data.battle,
       screen: data.battle && data.battle.outcome === 'ongoing' ? 'battle' : 'geo',
       report: null
@@ -390,16 +413,71 @@ export const useGame = create<GameStore>((set, get) => ({
     set({ geo: updateSoldier(geo, result.soldier), battle });
   },
 
+  openSquadPicker: (countryId) => {
+    const { geo } = get();
+    // Пустой выбор заполняем готовыми бойцами: вылет должен начинаться с готового состава.
+    const squadIds = normalizeSquad(geo, geo.squadIds ?? []);
+    const filled = squadIds.length ? squadIds : readySoldiers(geo).slice(0, squadCapacity(geo)).map((s) => s.id);
+    set({ geo: { ...geo, squadIds: filled }, squadPicker: { countryId } });
+  },
+  closeSquadPicker: () => set({ squadPicker: null }),
+
+  toggleSquadMember: (soldierId) => {
+    const { geo } = get();
+    const current = normalizeSquad(geo, geo.squadIds ?? []);
+    if (current.includes(soldierId)) {
+      set({ geo: { ...geo, squadIds: current.filter((id) => id !== soldierId) } });
+      return;
+    }
+    if (current.length >= squadCapacity(geo)) {
+      get().pushToast(`В отсеке ${squadCapacity(geo)} места: снимите кого-то перед добавлением.`, 'warn');
+      return;
+    }
+    set({ geo: { ...geo, squadIds: [...current, soldierId] } });
+  },
+
+  autoSquad: () => {
+    const { geo } = get();
+    const picked = [...readySoldiers(geo)]
+      .sort((a, b) => b.missions + b.kills - (a.missions + a.kills))
+      .slice(0, squadCapacity(geo))
+      .map((s) => s.id);
+    set({ geo: { ...geo, squadIds: picked } });
+  },
+
+  clearSquad: () => set({ geo: { ...get().geo, squadIds: [] } }),
+
+  interrogateCaptive: (species) => {
+    const { geo } = get();
+    const result = interrogate(geo, species);
+    if (!result.ok) {
+      get().pushToast(result.reason ?? 'Допрос невозможен.', 'warn');
+      return;
+    }
+    set({ geo: result.geo, squadPicker: null });
+    const alien = registry.alien(species);
+    if (result.unlocked) {
+      const node = registry.researchNode(result.unlocked);
+      get().pushToast(`Допрос «${alien.name}»: открыта тема «${node?.name ?? result.unlocked}».`, 'good');
+    } else {
+      get().pushToast(`Допрос «${alien.name}»: +${result.points} очков исследования.`, 'good');
+    }
+    get().saveNow();
+  },
+
   startMission: (countryId) => {
     const { geo } = get();
+    // Пустой выбор — штаб подставляет первых готовых: вылет не должен упираться в форму.
     const squad = squadForMission(geo);
     if (!squad.length) {
       get().pushToast('Нет бойцов для вылета: все в госпитале или выбыли.', 'warn');
       return;
     }
+    // Выбор запоминается: следующий вылет начнётся с того же состава.
+    const squadIds = normalizeSquad(geo, squad.map((s) => s.id));
     const country = countryId ? geo.countries.find((c) => c.id === countryId) : undefined;
     // Карта 100×100 генерируется не мгновенно: показываем экран загрузки, затем строим бой.
-    set({ screen: 'battle', battle: null, report: null, loading: true });
+    set({ screen: 'battle', battle: null, report: null, loading: true, squadPicker: null, geo: { ...geo, squadIds } });
     setTimeout(() => {
       const state = get();
       const battle = createBattle({
@@ -407,6 +485,7 @@ export const useGame = create<GameStore>((set, get) => ({
         soldiers: squad,
         alienIds: missionEnemies(state.geo),
         threat: threatLevel(state.geo),
+        rosterBonus: rosterBonus(state.geo.completedResearch),
         medkitHeal: state.geo.completedResearch.includes('xeno_biology') ? MEDKIT_HEAL_IMPROVED : MEDKIT_HEAL,
         psiShield: state.geo.completedResearch.includes('psi_lab'),
         missionName: country

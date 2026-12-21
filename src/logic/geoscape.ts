@@ -183,6 +183,8 @@ export function createGeo(seed = 1, difficulty: 'норма' | 'сложно' = 
     upgrades: [],
     stats: { missions: 0, wins: 0, losses: 0, kills: 0, ufosDown: 0 },
     log: ['База «Север» приняла первый сигнал из космоса.'],
+    squadIds: [],
+    captives: {},
     difficulty
   };
 }
@@ -609,11 +611,18 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
 
   const reward = win && mission ? mission.reward : 0;
   const personnel = report.personnel ?? missionPersonnel(geo, report);
+  const captured = missionCaptives(geo, report);
+  const captives = { ...(geo.captives ?? {}) };
+  for (const [species, count] of Object.entries(captured)) captives[species] = (captives[species] ?? 0) + count;
+  const captiveLog = Object.entries(captured).map(
+    ([species, count]) => `В «Содержание» доставлен пленный: ${registry.alien(species).name} ×${count}.`
+  );
 
   return {
     ...geo,
     soldiers,
     storage,
+    captives,
     countries,
     scientists: geo.scientists + personnel.scientists,
     engineers: geo.engineers + personnel.engineers,
@@ -631,6 +640,7 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
       ...(personnel.scientists + personnel.engineers > 0
         ? [`Штаб перевёл в базу: учёных +${personnel.scientists}, инженеров +${personnel.engineers}.`]
         : []),
+      ...captiveLog,
       ...(mission
         ? [
             win
@@ -643,7 +653,154 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
   };
 }
 
-/** Готовит отряд для боя: живые и не в госпитале, максимум четыре бойца. */
-export function squadForMission(geo: GeoState): Soldier[] {
-  return geo.soldiers.filter((s) => s.alive && !(s.injury && s.injury > 0)).slice(0, 4);
+/** Вместимость десантного отсека без улучшений. */
+export const SQUAD_BASE_CAPACITY = 4;
+
+/** Готовые к вылету бойцы: живые и не в госпитале. */
+export function readySoldiers(geo: GeoState): Soldier[] {
+  return geo.soldiers.filter((s) => s.alive && !(s.injury && s.injury > 0));
+}
+
+/** Мест в отряде: четыре по штату, пятое даёт «Расширенный десантный отсек». */
+export function squadCapacity(geo: GeoState): number {
+  return SQUAD_BASE_CAPACITY + (geo.completedResearch.includes('squad_bay') ? 1 : 0);
+}
+
+/** Оставляет в списке только готовых к вылету и не больше вместимости. */
+export function normalizeSquad(geo: GeoState, ids: string[]): string[] {
+  const ready = new Set(readySoldiers(geo).map((s) => s.id));
+  return ids.filter((id) => ready.has(id)).slice(0, squadCapacity(geo));
+}
+
+/**
+ * Отряд на вылет: выбор игрока, а без него — первые готовые бойцы.
+ * Раненые и погибшие выпадают из списка сами.
+ */
+export function squadForMission(geo: GeoState, ids: string[] = geo.squadIds ?? []): Soldier[] {
+  const ready = readySoldiers(geo);
+  const capacity = squadCapacity(geo);
+  const byId = new Map(ready.map((s) => [s.id, s]));
+  const picked = normalizeSquad(geo, ids)
+    .map((id) => byId.get(id))
+    .filter((s): s is Soldier => !!s);
+  return picked.length ? picked.slice(0, capacity) : ready.slice(0, capacity);
+}
+
+/** Бонусы исследований, которые усиливают всех бойцов. */
+export interface RosterBonus {
+  hp: number;
+  tu: number;
+  aim: number;
+  reaction: number;
+}
+
+export const ROSTER_UPGRADES: { id: string; bonus: Partial<RosterBonus> }[] = [
+  { id: 'combat_training', bonus: { tu: 10, reaction: 1 } },
+  { id: 'composite_plating', bonus: { hp: 12 } },
+  { id: 'neural_link', bonus: { aim: 6 } }
+];
+
+/** Суммарный бонус от изученных тем подготовки. */
+export function rosterBonus(completed: string[]): RosterBonus {
+  const total: RosterBonus = { hp: 0, tu: 0, aim: 0, reaction: 0 };
+  for (const upgrade of ROSTER_UPGRADES) {
+    if (!completed.includes(upgrade.id)) continue;
+    total.hp += upgrade.bonus.hp ?? 0;
+    total.tu += upgrade.bonus.tu ?? 0;
+    total.aim += upgrade.bonus.aim ?? 0;
+    total.reaction += upgrade.bonus.reaction ?? 0;
+  }
+  return total;
+}
+
+/** Характеристики бойца с учётом исследований подготовки — для списков и прогнозов. */
+export function combatStats(soldier: Soldier, completed: string[]): Soldier['stats'] {
+  const bonus = rosterBonus(completed);
+  return {
+    ...soldier.stats,
+    hp: soldier.stats.hp + bonus.hp,
+    tu: soldier.stats.tu + bonus.tu,
+    aim: Math.min(95, soldier.stats.aim + bonus.aim),
+    reaction: Math.min(90, soldier.stats.reaction + bonus.reaction)
+  };
+}
+
+/** Сколько пленных держит «Содержание». */
+export const CONTAINMENT_CAPACITY = 6;
+
+export const CAPTIVE_SPECIES = ['grey', 'brute', 'muton'];
+
+/** Сколько пленных приносит операция: победа — один живой пришелец. */
+export function missionCaptives(geo: GeoState, report: BattleReport): Record<string, number> {
+  if (report.outcome !== 'win' || report.kills <= 0) return {};
+  const held = Object.values(geo.captives ?? {}).reduce((sum, n) => sum + n, 0);
+  if (held >= CONTAINMENT_CAPACITY) return {};
+  const rng = makeRng(geo.stats.missions * 521 + report.kills * 37 + 11);
+  const pool = report.kills >= 3 ? CAPTIVE_SPECIES : CAPTIVE_SPECIES.slice(0, 2);
+  const species = pool[Math.floor(rng.next() * pool.length)] ?? 'grey';
+  return { [species]: 1 };
+}
+
+/** Что даёт допрос каждого вида: тему-ярлык или очки в текущее исследование. */
+export const INTERROGATION_TOPICS: Record<string, string> = {
+  grey: 'psi_lab',
+  brute: 'alien_alloy',
+  muton: 'plasma_theory'
+};
+
+export const INTERROGATION_COST = 100;
+/** Очки исследования за допрос, если тема вида уже изучена. */
+export const INTERROGATION_POINTS = 40;
+
+export interface InterrogationResult {
+  ok: boolean;
+  geo: GeoState;
+  reason?: string;
+  /** Изученная тема, если допрос открыл её сразу. */
+  unlocked?: string;
+  points?: number;
+}
+
+/**
+ * Допрос пленного в лаборатории. Первый пленный каждого вида открывает профильную тему,
+ * дальше допросы дают очки в текущее исследование.
+ */
+export function interrogate(geo: GeoState, species: string): InterrogationResult {
+  const held = geo.captives?.[species] ?? 0;
+  const alien = registry.alien(species);
+  if (held <= 0) return { ok: false, geo, reason: `Пленных «${alien.name}» нет.` };
+  if (geo.money < INTERROGATION_COST) {
+    return { ok: false, geo, reason: `Допрос стоит $${INTERROGATION_COST}: не хватает денег.` };
+  }
+  const captives = { ...geo.captives, [species]: held - 1 };
+  if (captives[species] <= 0) delete captives[species];
+  const base: GeoState = { ...geo, captives, money: geo.money - INTERROGATION_COST };
+  const topic = INTERROGATION_TOPICS[species];
+  const node = topic ? registry.researchNode(topic) : undefined;
+
+  if (node && !geo.completedResearch.includes(node.id)) {
+    return {
+      ok: true,
+      unlocked: node.id,
+      geo: {
+        ...base,
+        completedResearch: [...geo.completedResearch, node.id],
+        log: [`Лаборатория: допрос «${alien.name}» открыл тему «${node.name}».`, ...base.log]
+      }
+    };
+  }
+  if (!base.research) {
+    return { ok: false, geo, reason: 'Нет активного исследования: допрос потратить некуда.' };
+  }
+  const current = registry.researchNode(base.research.id);
+  const progress = Math.min(current?.cost ?? Infinity, base.research.progress + INTERROGATION_POINTS);
+  return {
+    ok: true,
+    points: INTERROGATION_POINTS,
+    geo: {
+      ...base,
+      research: { ...base.research, progress },
+      log: [`Лаборатория: допрос «${alien.name}» дал ${INTERROGATION_POINTS} очков исследования.`, ...base.log]
+    }
+  };
 }
