@@ -39,8 +39,9 @@ jobs:
 
   pages:
     name: Публикация PWA на GitHub Pages
-    # Ждём сборку APK: зеркало должно отдавать тот же файл, что и релиз.
-    needs: [test, android]
+    # Зеркало отдаёт APK из репозитория (dist/android) — те же байты, что в GitHub Release.
+    # Пересобранный здесь APK подписывается заново и его SHA-256 не совпал бы с релизом.
+    needs: [test]
     # Тег не может деплоить в github-pages (правило защиты среды), поэтому зеркало обновляем
     # только с main: иначе прогон по тегу падает красным крестом после успешных тестов и APK.
     if: github.ref == 'refs/heads/main'
@@ -54,17 +55,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/download-artifact@v4
-        with:
-          name: android-apk
-          path: /tmp/apk
+      - name: Забрать APK релиза до сборки
+        # vite build чистит dist/, поэтому файлы уносим заранее.
+        run: |
+          test -f dist/android/app-release.apk
+          test -f dist/android/app-debug.apk
+          mkdir -p /tmp/apk
+          cp dist/android/*.apk /tmp/apk/
       - run: npm ci
       - run: npm run build
       - name: APK рядом с игрой (зеркало)
         run: |
           mkdir -p dist/download
-          # upload-artifact сохраняет общий префикс путей по-разному — ищем файлы рекурсивно.
-          find /tmp/apk -name '*.apk' -exec cp {} dist/download/ \;
+          cp /tmp/apk/*.apk dist/download/
           ls -l dist/download
           (cd dist/download && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/configure-pages@v5
