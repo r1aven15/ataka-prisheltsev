@@ -1051,6 +1051,14 @@ test('лазер: исследование открывает винтовку, 
   await page.evaluate((id) => (window as unknown as { __GAME__: { getState: () => any } }).__GAME__.getState().openLoadout(id), ids[0]);
   await expect(page.getByTestId('panel-loadout')).toBeVisible();
   await expect(page.getByTestId('loadout-weapon-laser')).toHaveCount(0);
+  // На телефоне список оружия идёт первым: манекен не должен выдавливать его за экран.
+  const layout = await page.evaluate(() => {
+    const rifle = document.querySelector('[data-testid="loadout-weapon-rifle"]')!.getBoundingClientRect();
+    const weight = document.querySelector('[data-testid="loadout-weight"]')!.getBoundingClientRect();
+    return { rifleTop: rifle.top, rifleBottom: rifle.bottom, weightTop: weight.top, viewport: innerHeight };
+  });
+  expect(layout.rifleTop).toBeLessThan(layout.weightTop);
+  expect(layout.rifleBottom).toBeLessThan(layout.viewport);
   await page.getByTestId('panel-loadout').getByLabel('Закрыть').click();
 
   // Изучили «Лазерную оптику» и мастерская выпустила одну винтовку.
