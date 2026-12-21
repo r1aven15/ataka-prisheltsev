@@ -53,7 +53,8 @@ export function SquadPicker() {
         </>
       }
     >
-      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+      {/* Счётчик мест закреплён сверху: при прокрутке списка видно, сколько уже набрано. */}
+      <div className="sticky top-0 z-10 -mx-3 -mt-2 mb-2 flex flex-wrap items-center gap-1.5 border-b border-ufo-line/50 bg-ufo-deep/95 px-3 py-1.5 backdrop-blur">
         <span data-testid="squad-counter">
           <Tag tone={picked.size ? 'accent' : 'danger'}>
             мест: {picked.size} / {capacity}
