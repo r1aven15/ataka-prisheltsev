@@ -24,6 +24,13 @@ export const REVIVE_TU = 25;
 export const ROCKET_TU = 38;
 export const ROCKET_RADIUS = 2;
 /**
+ * Стан-луч: бьёт на 5 клеток, стоит 30 TU и выключает пришельца на 5 его ходов.
+ * Живой оглушённый пришелец после победы уезжает в «Содержание» — его можно допросить.
+ */
+export const STUN_RANGE = 5;
+export const STUN_TU = 30;
+export const STUN_TURNS = 5;
+/**
  * Наблюдение стоит 30% TU, а не полный выстрел: его хватает даже после движения,
  * иначе «половина хода» уходила на перемещение без возможности прикрыть сектор.
  */
@@ -182,8 +189,14 @@ export const unitAt = (state: BattleState, x: number, y: number): BattleUnit | u
 export const selectedUnit = (state: BattleState): BattleUnit | undefined =>
   state.units.find((u) => u.id === state.selectedId);
 
+/** Оглушённый пришелец жив, но не действует и не считается угрозой. */
+export const isStunned = (unit: BattleUnit): boolean => (unit.stunTurns ?? 0) > 0;
+
 export const aliveAliens = (state: BattleState): BattleUnit[] =>
   state.units.filter((u) => u.faction === 'alien' && u.alive);
+
+/** Действующие пришельцы: оглушённые не ходят, пока не очнутся. */
+export const activeAliens = (state: BattleState): BattleUnit[] => aliveAliens(state).filter((u) => !isStunned(u));
 
 export const aliveSquad = (state: BattleState): BattleUnit[] =>
   state.units.filter((u) => u.faction === 'xcom' && u.alive);
@@ -469,6 +482,74 @@ export function shoot(
   return { hit, damage, chance, killed, log: text };
 }
 
+export interface StunResult {
+  ok: boolean;
+  hit: boolean;
+  chance: number;
+  reason?: string;
+  log?: string;
+}
+
+/** Шанс стан-луча: падает с расстоянием, растёт с меткостью бойца. */
+export function stunChance(state: BattleState, shooterId: string, targetId: string): number {
+  const shooter = state.units.find((u) => u.id === shooterId);
+  const target = state.units.find((u) => u.id === targetId);
+  if (!shooter || !target) return 0;
+  const dist = distance(shooter.x, shooter.y, target.x, target.y);
+  const chance = 62 + shooter.aim * 0.18 - Math.max(0, dist - 1) * 7;
+  return Math.round(Math.min(92, Math.max(20, chance)));
+}
+
+/** Стан-луч бьёт только по живому пришельцу в пяти клетках и по прямой видимости. */
+export function canStun(state: BattleState, shooterId: string, targetId: string): boolean {
+  const shooter = state.units.find((u) => u.id === shooterId);
+  const target = state.units.find((u) => u.id === targetId);
+  if (!shooter || !target || !shooter.alive || !target.alive) return false;
+  if (shooter.faction !== 'xcom' || target.faction !== 'alien') return false;
+  if (isStunned(target)) return false;
+  if (shooter.tu < STUN_TU) return false;
+  if (distance(shooter.x, shooter.y, target.x, target.y) > STUN_RANGE) return false;
+  return hasLineOfSight(state.map, shooter, target);
+}
+
+/**
+ * Выстрел стан-лучом. Пришелец не теряет HP: он выключается на STUN_TURNS ходов
+ * и после победы попадает в «Содержание» живым.
+ */
+export function stunTarget(state: BattleState, shooterId: string, targetId: string): StunResult {
+  const shooter = state.units.find((u) => u.id === shooterId);
+  const target = state.units.find((u) => u.id === targetId);
+  if (!shooter || !target) return { ok: false, hit: false, chance: 0, reason: 'нет цели' };
+  if (isStunned(target)) return { ok: false, hit: false, chance: 0, reason: 'уже оглушён' };
+  if (distance(shooter.x, shooter.y, target.x, target.y) > STUN_RANGE) {
+    return { ok: false, hit: false, chance: 0, reason: `дальше ${STUN_RANGE} клеток` };
+  }
+  if (!canStun(state, shooterId, targetId)) {
+    return { ok: false, hit: false, chance: 0, reason: 'нет видимости или мало TU' };
+  }
+
+  const chance = stunChance(state, shooterId, targetId);
+  shooter.tu -= STUN_TU;
+  const rng = makeRng(state.seed + state.turn * 613 + target.x * 41 + target.y * 17 + Math.round(shooter.tu));
+  const hit = rng.chance(chance);
+  state.events.push({
+    type: 'stun',
+    from: { x: shooter.x, y: shooter.y },
+    to: { x: target.x, y: target.y },
+    hit
+  });
+
+  if (hit) {
+    target.stunTurns = STUN_TURNS;
+    target.overwatch = false;
+    log(state, `${shooter.name}: стан-луч накрыл ${target.name} — оглушён на ${STUN_TURNS} ходов (шанс ${chance}%).`);
+    checkOutcome(state);
+    return { ok: true, hit: true, chance, log: `${target.name} оглушён` };
+  }
+  log(state, `${shooter.name}: стан-луч мимо ${target.name} (шанс ${chance}%).`);
+  return { ok: true, hit: false, chance, log: 'мимо' };
+}
+
 export function reload(state: BattleState, unitId: string): boolean {
   const unit = state.units.find((u) => u.id === unitId);
   if (!unit) return false;
@@ -702,7 +783,7 @@ export function fireRocket(state: BattleState, unitId: string, x: number, y: num
 
 export function checkOutcome(state: BattleState): boolean {
   if (state.outcome !== 'ongoing') return true;
-  if (aliveAliens(state).length === 0) {
+  if (activeAliens(state).length === 0) {
     // Раненых выносят: победа в миссии означает эвакуацию, а не смерть на поле.
     const downed = state.units.filter((u) => u.faction === 'xcom' && u.downed);
     for (const unit of downed) {
@@ -716,8 +797,14 @@ export function checkOutcome(state: BattleState): boolean {
     if (downed.length) {
       log(state, `Раненых эвакуировали: ${downed.map((u) => u.name).join(', ')}. Живы, но в госпиталь.`);
     }
+    const stunned = aliveAliens(state);
     state.outcome = 'win';
-    log(state, 'Все пришельцы уничтожены. Операция завершена успешно.');
+    log(
+      state,
+      stunned.length
+        ? `Сопротивление подавлено. Оглушённые пришельцы (${stunned.length}) уходят в «Содержание» живыми.`
+        : 'Все пришельцы уничтожены. Операция завершена успешно.'
+    );
     return true;
   }
   if (aliveSquad(state).length === 0) {
@@ -959,9 +1046,13 @@ export function beginAlienTurn(state: BattleState): void {
   state.events = [];
   state.alienCursor = 0;
   log(state, `Ход ${state.turn}: пришельцы действуют.`);
-  for (const alien of aliveAliens(state)) {
+  for (const alien of activeAliens(state)) {
     alien.tu = alien.maxTu;
     alien.overwatch = false;
+  }
+  for (const alien of aliveAliens(state)) {
+    if (!isStunned(alien)) continue;
+    log(state, `${alien.name} без сознания: пропускает ход (осталось ${alien.stunTurns}).`);
   }
   state.contact = hasContact(state);
 }
@@ -969,7 +1060,7 @@ export function beginAlienTurn(state: BattleState): void {
 /** Один пришелец делает свой ход. Возвращает true, если остались ещё не ходившие. */
 export function alienTurnStep(state: BattleState): boolean {
   if (state.outcome !== 'ongoing') return false;
-  const aliens = aliveAliens(state);
+  const aliens = activeAliens(state);
   const cursor = state.alienCursor ?? 0;
   if (cursor >= aliens.length) return false;
   state.alienCursor = cursor + 1;
@@ -978,7 +1069,7 @@ export function alienTurnStep(state: BattleState): boolean {
   computeVisibility(state);
   state.contact = hasContact(state);
   checkOutcome(state);
-  return state.outcome === 'ongoing' && (state.alienCursor ?? 0) < aliveAliens(state).length;
+  return state.outcome === 'ongoing' && (state.alienCursor ?? 0) < activeAliens(state).length;
 }
 
 /** Конец хода пришельцев: новый ход, восстановление отряда, урон от огня. */
@@ -989,6 +1080,18 @@ export function finishAlienTurn(state: BattleState): void {
   if (state.outcome !== 'ongoing') return;
 
   state.turn += 1;
+
+  // Оглушённые пришельцы приходят в себя: отсчёт идёт по ходам пришельцев.
+  for (const alien of aliveAliens(state)) {
+    if (!isStunned(alien)) continue;
+    alien.stunTurns = Math.max(0, (alien.stunTurns ?? 0) - 1);
+    log(
+      state,
+      alien.stunTurns > 0
+        ? `${alien.name} ещё оглушён: очнётся через ${alien.stunTurns} ход(а).`
+        : `${alien.name} пришёл в себя после стан-луча.`
+    );
+  }
 
   // Отсчёт реанимации: каждый новый ход игрока приближает бессознательного к смерти.
   for (const unit of state.units) {

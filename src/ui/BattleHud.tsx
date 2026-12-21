@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BattleView } from '../game/battleView';
 import { initialQuality } from '../game/quality';
 import { sfx } from '../game/sfx';
-import { GRENADE_RANGE, pathFor, reachableFor, shotChance } from '../logic/battle';
+import { GRENADE_RANGE, STUN_RANGE, STUN_TU, pathFor, reachableFor, shotChance, stunChance } from '../logic/battle';
 import { registry } from '../logic/registry';
 import type { BattleEvent, BattleUnit } from '../logic/types';
 import { useGame } from '../store/gameStore';
@@ -11,7 +11,7 @@ import { Bar, Btn, MusicToggle, Panel, SfxToggle, Tag, Toasts } from './common';
 import { DossierPanel, HelpPanel } from './panels';
 import { LoadoutPanel } from './LoadoutPanel';
 
-type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'grenade' | 'grenade-inc' | 'rocket';
+type Mode = 'move' | 'shoot-aimed' | 'shoot-snap' | 'stun' | 'grenade' | 'grenade-inc' | 'rocket';
 type PanelKind = 'dossier' | 'journal' | 'help' | 'squad' | null;
 
 /** Мини-карта 100×100: туман, отряд, замеченные пришельцы, артефакты. Тап — перенос камеры. */
@@ -59,7 +59,8 @@ function Minimap({ battle, onJump }: { battle: NonNullable<ReturnType<typeof use
       const i = unit.y * map.w + unit.x;
       if (unit.faction === 'alien') {
         if (!unit.alive || !visible[i]) continue;
-        ctx.fillStyle = '#ff5d5d';
+        // Оглушённый пришелец мигает бирюзовым: видно, кого берём живым.
+        ctx.fillStyle = unit.stunTurns ? (Math.floor(performance.now() / 350) % 2 ? '#5cf0d2' : '#ff5d5d') : '#ff5d5d';
         ctx.fillRect(unit.x * cell - 0.5, unit.y * cell - 0.5, Math.max(2, cell * 2), Math.max(2, cell * 2));
         continue;
       }
@@ -114,6 +115,8 @@ function playEventSounds(events: BattleEvent[]) {
       sfx.play('heal');
     } else if (event.type === 'pickup') {
       sfx.play('pickup');
+    } else if (event.type === 'stun') {
+      sfx.play('stun');
     }
   }
 }
@@ -290,6 +293,11 @@ export function BattleHud() {
             setMode('move');
             return;
           }
+          if (currentMode === 'stun' && occupant && visible) {
+            state.stunAt(occupant.id);
+            setMode('move');
+            return;
+          }
           if (currentMode.startsWith('shoot') && occupant && visible) {
             state.shootAt(occupant.id, currentMode === 'shoot-aimed' ? 'aimed' : 'snap');
             setMode('move');
@@ -305,6 +313,11 @@ export function BattleHud() {
           if (!unit) return;
           if (unit.faction === 'alien') {
             // Стрельба — только в режиме огня: раньше клик по пришельцу в режиме движения стрелял сам.
+            if (modeRef.current === 'stun') {
+              state.stunAt(id);
+              setMode('move');
+              return;
+            }
             if (modeRef.current.startsWith('shoot')) {
               state.shootAt(id, modeRef.current === 'shoot-snap' ? 'snap' : 'aimed');
               setMode('move');
@@ -462,10 +475,18 @@ export function BattleHud() {
             <div className="pointer-events-none absolute left-2 top-2 z-10 border border-ufo-line/70 bg-ufo-deep/85 px-2 py-1 font-mono text-[10px] text-ufo-text/90">
               клетка {hover.x}:{hover.y}
               {hoverCost !== null && <span className="text-ufo-accent"> · путь {Math.round(hoverCost)} TU</span>}
-              {targetUnit && selected && (
+              {targetUnit && selected && mode === 'stun' && (
+                <span className="text-ufo-accent">
+                  {' '}
+                  · стан: {stunChance(battle, selected.id, targetUnit.id)}% ·{' '}
+                  {targetUnit.stunTurns ? `оглушён ${targetUnit.stunTurns}` : 'живой'}
+                </span>
+              )}
+              {targetUnit && selected && mode !== 'stun' && (
                 <span className="text-ufo-danger">
                   {' '}
                   · {targetUnit.name}: шанс {shotChance(battle, selected.id, targetUnit.id, mode === 'shoot-snap' ? 'snap' : 'aimed')}%
+                  {targetUnit.stunTurns ? ` · оглушён ${targetUnit.stunTurns}` : ''}
                 </span>
               )}
             </div>
@@ -523,8 +544,9 @@ export function BattleHud() {
                     disabled={battle.phase !== 'player'}
                     onClick={() => setConfirm('end')}
                     testId="hud-end-turn"
+                    title="Завершить ход: непотраченные TU сгорят"
                   >
-                    конец хода
+                    конец
                   </Btn>
                 </>
               )}
@@ -637,7 +659,10 @@ export function BattleHud() {
                 >
                   <span className="text-[16px] leading-none">{weapon ? WEAPON_GLYPH[weapon.id] ?? '🔫' : '—'}</span>
                   <div className="min-w-0">
-                    <div className="truncate text-[10px] leading-tight text-ufo-text">{weapon?.short ?? '—'}</div>
+                    <div className="flex items-center gap-1 text-[10px] leading-tight text-ufo-text">
+                      <span className="truncate">{weapon?.short ?? '—'}</span>
+                      <span className="text-[9px] text-ufo-dim" data-testid="hud-backpack-hint">🎒</span>
+                    </div>
                     <div className="font-mono text-[12px] leading-tight text-ufo-accent" data-testid="hud-ammo">
                       {selected ? selected.ammo : 0}
                       <span className="text-[9px] text-ufo-dim">/{weapon?.ammo ?? 0}</span>
@@ -657,18 +682,35 @@ export function BattleHud() {
                   </span>
                 </div>
 
-                <div className="grid min-w-0 flex-1 grid-cols-4 gap-1 sm:grid-cols-12">
+                <div className="hud-actions min-w-0 flex-1">
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'move'} disabled={battle.phase !== 'player'} onClick={() => activate('move')} testId="hud-move">
                     идти
                   </Btn>
-                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={selected?.stance === 'crouch'} disabled={battle.phase !== 'player'} onClick={toggleStance} testId="hud-crouch">
-                    присесть
+                  <Btn
+                    className="!min-h-[30px] !px-0.5 !text-[9px]"
+                    active={selected?.stance === 'crouch'}
+                    disabled={battle.phase !== 'player'}
+                    onClick={toggleStance}
+                    testId="hud-crouch"
+                    title="Присесть: укрытие +12, но меньше обзора"
+                  >
+                    сесть
                   </Btn>
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'shoot-aimed'} disabled={battle.phase !== 'player'} onClick={() => activate('shoot-aimed')} testId="hud-aim">
                     прицел
                   </Btn>
                   <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" active={mode === 'shoot-snap'} disabled={battle.phase !== 'player'} onClick={() => activate('shoot-snap')} testId="hud-shoot">
                     выстрел
+                  </Btn>
+                  <Btn
+                    className="!min-h-[30px] !px-0.5 !text-[9px]"
+                    active={mode === 'stun'}
+                    disabled={battle.phase !== 'player' || !selected || selected.tu < STUN_TU}
+                    onClick={() => activate('stun')}
+                    testId="hud-stun"
+                    title={`Стан-луч: дальность ${STUN_RANGE} клеток, ${STUN_TU} TU. Оглушённого пришельца можно взять живым и допросить`}
+                  >
+                    стан
                   </Btn>
                   <Btn
                     className="!min-h-[30px] !px-0.5 !text-[9px]"
@@ -713,9 +755,6 @@ export function BattleHud() {
                   >
                     реаним.
                   </Btn>
-                  <Btn className="!min-h-[30px] !px-0.5 !text-[9px]" disabled={battle.phase !== 'player' || !selected} onClick={() => selected && openLoadout(selected.id)} testId="hud-loadout">
-                    рюкзак
-                  </Btn>
                   <Btn
                     className="!min-h-[30px] !px-0.5 !text-[9px]"
                     active={!!selected?.overwatch}
@@ -732,8 +771,9 @@ export function BattleHud() {
                     disabled={battle.phase !== 'player'}
                     onClick={() => setConfirm('end')}
                     testId="hud-end-turn"
+                    title="Завершить ход: непотраченные TU сгорят"
                   >
-                    конец хода
+                    конец
                   </Btn>
                 </div>
               </div>

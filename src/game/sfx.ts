@@ -13,6 +13,7 @@ export type SfxName =
   | 'death'
   | 'down'
   | 'revive'
+  | 'stun'
   | 'ui';
 
 const STORAGE_KEY = 'ataka.sfx';
@@ -109,6 +110,12 @@ class SfxEngine {
         this.burst(now, 0.22, 380, 0.6);
         this.tone(now, 140, 60, 0.3, 'triangle', 0.28);
         this.tone(now + 0.28, 120, 90, 0.16, 'sine', 0.18);
+        break;
+      case 'stun':
+        // Электрический разряд: короткий писк и треск.
+        this.tone(now, 1400, 380, 0.16, 'sawtooth', 0.2);
+        this.burst(now + 0.02, 0.14, 3200, 0.5);
+        this.tone(now + 0.1, 520, 180, 0.12, 'square', 0.14);
         break;
       case 'revive':
         this.tone(now, 300, 520, 0.16, 'sine', 0.22);

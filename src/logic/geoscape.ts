@@ -731,11 +731,23 @@ export const CONTAINMENT_CAPACITY = 6;
 
 export const CAPTIVE_SPECIES = ['grey', 'brute', 'muton'];
 
-/** Сколько пленных приносит операция: победа — один живой пришелец. */
+/**
+ * Сколько пленных приносит операция.
+ * Оглушённые стан-лучом пришельцы попадают в «Содержание» гарантированно и все сразу;
+ * если живых не брали — победа даёт одного случайного пленного, как раньше.
+ */
 export function missionCaptives(geo: GeoState, report: BattleReport): Record<string, number> {
-  if (report.outcome !== 'win' || report.kills <= 0) return {};
+  if (report.outcome !== 'win') return {};
   const held = Object.values(geo.captives ?? {}).reduce((sum, n) => sum + n, 0);
   if (held >= CONTAINMENT_CAPACITY) return {};
+  const stunned = report.capturedAliens ?? [];
+  if (stunned.length) {
+    const room = Math.max(0, CONTAINMENT_CAPACITY - held);
+    const captured: Record<string, number> = {};
+    for (const species of stunned.slice(0, room)) captured[species] = (captured[species] ?? 0) + 1;
+    return captured;
+  }
+  if (report.kills <= 0) return {};
   const rng = makeRng(geo.stats.missions * 521 + report.kills * 37 + 11);
   const pool = report.kills >= 3 ? CAPTIVE_SPECIES : CAPTIVE_SPECIES.slice(0, 2);
   const species = pool[Math.floor(rng.next() * pool.length)] ?? 'grey';

@@ -7,7 +7,7 @@
 ## Команды
 - `npm run dev` — dev-сервер на `http://localhost:12000` (0.0.0.0).
 - `npm run build` — `tsc --noEmit` + vite build в `dist/` (PWA, service worker).
-- `npm test` — типы + 179 юнит-тестов (`tests/unit`).
+- `npm test` — типы + 188 юнит-тестов (`tests/unit`).
 - `npm run test:e2e` — Playwright, конфиг `playwright.config.ts`, preview на 4173, скриншоты в `docs/screenshots`.
 - `npm run android:apk` — сборка debug + release APK в `dist/android/` (`app-debug.apk`, `app-release.apk`).
 
@@ -302,8 +302,10 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
   полоска `hud-confirm` с кнопками `hud-end-turn-confirm` / `hud-retreat-confirm` / `hud-confirm-cancel`.
   Автоотмена через 5 с, `Esc` — отмена, `Enter` — подтверждение. e2e обязан сначала нажать
   `hud-end-turn`, затем `hud-end-turn-confirm`: одного клика больше не хватает.
-- **HUD на 12 кнопок**: `grid-cols-4 sm:grid-cols-12`; при добавлении действия правьте обе сетки,
-  иначе на телефоне поедет третья строка.
+- **HUD на 12 кнопок**: класс `.hud-actions` в `src/styles/index.css` — 4 колонки в портрете,
+  6 на узком альбомном экране (640–899 px), 12 в один ряд от 900 px. Это обычный CSS, а не
+  Tailwind-утилиты: `sm:` и `min-[860px]:` конфликтовали по порядку в бандле, и сетка не переключалась.
+  Кнопку «рюкзак» убрали — блок оружия сам открывает рюкзак (значок 🎒), иначе 13 кнопок не влезали.
 - `availableItems()` возвращает и трофеи (`corpse_*`, сплавы) — рюкзак фильтрует их регуляркой
   `salvage`, иначе в «Снаряжении» появлялся «Труп «Мутона»».
 
@@ -313,3 +315,21 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
 - Подпись «Подкрепление штаба» заменена на «Штаб прислал»: на 915×412 она обрезалась.
 - versionCode 15 / versionName 2.5.1.
 - e2e-скриншоты снимаем после 700 мс: панели появляются с `ufo-rise` (0.25 с), иначе кадр ловит `opacity: 0`.
+
+### 2.6.0 — стан-луч и живые пленные
+- **Стан-луч живёт в `src/logic/battle.ts`**: `STUN_RANGE = 5`, `STUN_TU = 30`, `STUN_TURNS = 5`,
+  `stunChance()`, `canStun()`, `stunTarget()`. Поле `BattleUnit.stunTurns` — сколько ходов пришелец
+  пропускает. Тик оглушения — в `finishAlienTurn()` (после хода пришельцев), поэтому ровно 5 ходов.
+- **Победа** в `checkOutcome()` теперь считается по `activeAliens()` (живые и не оглушённые):
+  оглушённый пришелец не угроза, но и не труп — он остаётся в `aliveAliens()` для трофеев/пленных.
+  `alienTurnStep()` и `beginAlienTurn()` тоже работают только по `activeAliens()`.
+- **Пленные**: `finishBattle()` пишет `BattleReport.capturedAliens` (виды живых оглушённых при победе),
+  `missionCaptives()` при непустом списке отдаёт всех сразу с учётом `CONTAINMENT_CAPACITY`, иначе —
+  прежний случайный пленный. Тесты: `tests/unit/stun.test.ts`.
+- **UI**: режим `'stun'` в `BattleHud` (кнопка `hud-stun`, клик по пришельцу), подсказка шанса,
+  мигающая молния над оглушённым (`createStunMarkerTexture`), бирюзовая мигающая метка на мини-карте,
+  звук `'stun'` в `sfx.ts`, дуга `Fx.stun()` в `fx.ts`, событие `{ type: 'stun' }`.
+- versionCode 16 / versionName 2.6.0.
+- e2e `стан-луч: пришельца берут живым…`: стан-луч не гарантирован, поэтому тест делает до 6 попыток
+  (TU бойцу возвращается через `setState`), затем проверяет неизменную позицию оглушённого за ход
+  пришельцев и захват после победы. Скриншот — `docs/screenshots/44-stun-capture.png`.

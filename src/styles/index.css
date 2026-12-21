@@ -210,3 +210,25 @@ button {
   background: linear-gradient(90deg, transparent, rgba(62, 230, 196, 0.28), transparent);
   animation: ufo-scan 1.4s linear infinite;
 }
+
+/**
+ * Сетка кнопок боя. Двенадцать действий в одну строку помещаются только на широких
+ * экранах: на телефоне 640–899 px они идут в две строки по шесть, в портрете — по четыре.
+ */
+.hud-actions {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (min-width: 640px) {
+  .hud-actions {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .hud-actions {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+}

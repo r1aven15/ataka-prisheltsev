@@ -481,6 +481,33 @@ export function createDownedMarkerTexture(): THREE.Texture {
   return tex;
 }
 
+/** Значок оглушённого пришельца: молния в бирюзовом круге. */
+export function createStunMarkerTexture(): THREE.Texture {
+  const size = 64;
+  const { c, ctx } = canvas(size, size);
+  ctx.clearRect(0, 0, size, size);
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(9, 20, 24, 0.82)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#5cf0d2';
+  ctx.stroke();
+  ctx.fillStyle = '#5cf0d2';
+  ctx.beginPath();
+  ctx.moveTo(size * 0.58, size * 0.16);
+  ctx.lineTo(size * 0.36, size * 0.52);
+  ctx.lineTo(size * 0.5, size * 0.52);
+  ctx.lineTo(size * 0.42, size * 0.84);
+  ctx.lineTo(size * 0.66, size * 0.44);
+  ctx.lineTo(size * 0.51, size * 0.44);
+  ctx.closePath();
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Кустик травы с прозрачностью: альфа-тест вместо полупрозрачности — без сортировки. */
 export function createGrassTexture(): THREE.Texture {
   const size = 64;

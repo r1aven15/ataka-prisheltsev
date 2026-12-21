@@ -389,6 +389,10 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
         <p><span className="text-ufo-accent">Бой, выбор бойца:</span> тап по бойцу или по строке в панели.</p>
         <p><span className="text-ufo-accent">Движение:</span> тап по клетке — показывается путь и цена в TU.</p>
         <p><span className="text-ufo-accent">Стрельба:</span> «Выстрел» → тап по пришельцу (или тап по видимому пришельцу).</p>
+        <p>
+          <span className="text-ufo-accent">Пленный:</span> «Стан» → тап по пришельцу в пяти клетках. Он оглушён на 5 ходов;
+          добейте остальных — оглушённый уйдёт в «Содержание» живым, его допрашивают в «Лаборатории».
+        </p>
         <p><span className="text-ufo-accent">Камера:</span> свайп по пустому месту — панорама, щипок — зум.</p>
         <p><span className="text-ufo-accent">Ход:</span> кнопка «Конец хода». Сохранение — автоматически.</p>
         <p className="pt-2 text-ufo-dim">
