@@ -1,4 +1,5 @@
 /** Итоги операции: победа или поражение, трофеи, возврат на базу. */
+import { registry } from '../logic/registry';
 import { useGame } from '../store/gameStore';
 import { Btn, Stat } from './common';
 
@@ -8,6 +9,7 @@ export function ResultScreen() {
   const toMenu = useGame((s) => s.toMenu);
   if (!report) return null;
   const win = report.outcome === 'win';
+  const captives = Object.entries(report.captured ?? {});
 
   return (
     <div className="relative flex h-full w-full items-center justify-center bg-ufo-deep ufo-grid-bg p-4">
@@ -25,9 +27,16 @@ export function ResultScreen() {
           <Stat label="Ходов в бою" value={report.turns} />
           <Stat label="Трофеи" value={`$${report.salvage}`} accent />
           <Stat label="В госпитале" value={report.wounded?.length ?? 0} />
+          {captives.length > 0 && (
+            <Stat
+              label="Пленные в «Содержание»"
+              value={captives.map(([species, count]) => `${registry.alien(species).name} ×${count}`).join(', ')}
+              accent
+            />
+          )}
           {report.personnel && report.personnel.scientists + report.personnel.engineers > 0 && (
             <Stat
-              label="Подкрепление штаба"
+              label="Штаб прислал"
               value={`учёных ${report.personnel.scientists}, инженеров ${report.personnel.engineers}`}
               accent
             />
@@ -38,6 +47,7 @@ export function ResultScreen() {
           {win
             ? 'Обломки изучены, техника пришельцев отправлена в лабораторию. Бойцы получили опыт, база — финансирование.'
             : 'Отряд потерян. Совет обороны требует ускорить исследования и усилить броню.'}
+          {captives.length ? ' Пленного можно допросить в «Лаборатории».' : ''}
           {report.wounded?.length
             ? ` Раненые (${report.wounded.length}) выписаны в госпиталь на двое суток.`
             : ''}

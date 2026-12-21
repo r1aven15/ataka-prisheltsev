@@ -263,4 +263,6 @@ export interface BattleReport {
   wounded?: string[];
   /** Подкрепление из штаба за операцию: учёные ускоряют исследования, инженеры — мастерскую. */
   personnel?: { scientists: number; engineers: number };
+  /** Пленные, доставленные в «Содержание»: вид → количество. */
+  captured?: Record<string, number>;
 }

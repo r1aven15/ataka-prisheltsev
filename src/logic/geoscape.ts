@@ -614,6 +614,7 @@ export function applyBattleReport(geo: GeoState, report: BattleReport, battleKil
   const captured = missionCaptives(geo, report);
   const captives = { ...(geo.captives ?? {}) };
   for (const [species, count] of Object.entries(captured)) captives[species] = (captives[species] ?? 0) + count;
+  report.captured = captured;
   const captiveLog = Object.entries(captured).map(
     ([species, count]) => `В «Содержание» доставлен пленный: ${registry.alien(species).name} ×${count}.`
   );
