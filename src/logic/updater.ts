@@ -5,6 +5,41 @@ export const RELEASES_API = 'https://api.github.com/repos/r1aven15/ataka-prishel
 export const APK_URL = 'https://github.com/r1aven15/ataka-prisheltsev/releases/latest/download/app-release.apk';
 /** Зеркало на GitHub Pages: без редиректов на CDN релизов, качается заметно стабильнее. */
 export const APK_MIRROR_URL = 'https://r1aven15.github.io/ataka-prisheltsev/download/app-release.apk';
+/**
+ * Прямая витрина обновлений: отдаёт version.json и APK с заголовком attachment.
+ * Отдельный origin нужен, чтобы service worker игры не перехватывал ссылку на APK
+ * и не открывал вместо скачивания саму игру.
+ */
+export const UPDATE_FEED_URL = 'https://work-2-wpaviephpfmxnint.prod-runtime.all-hands.dev/version.json';
+export const APK_DIRECT_URL = 'https://work-2-wpaviephpfmxnint.prod-runtime.all-hands.dev/app-release.apk';
+
+interface UpdateFeed {
+  version?: string;
+  url?: string;
+  notes?: string;
+  publishedAt?: string;
+}
+
+/** Витрина обновлений: быстрее и надёжнее GitHub API, работает и внутри APK. */
+async function fromFeed(): Promise<UpdateInfo | null> {
+  try {
+    const response = await fetch(UPDATE_FEED_URL, { cache: 'no-store' });
+    if (!response.ok) return null;
+    const data = (await response.json()) as UpdateFeed;
+    const latest = (data.version ?? '').replace(/^v/i, '');
+    if (!latest) return null;
+    return {
+      current: APP_VERSION,
+      latest,
+      hasUpdate: compareVersions(latest, APP_VERSION) > 0,
+      url: data.url ?? APK_DIRECT_URL,
+      notes: data.notes ?? '',
+      publishedAt: data.publishedAt ?? ''
+    };
+  } catch {
+    return null;
+  }
+}
 
 export interface UpdateInfo {
   current: string;
@@ -34,6 +69,8 @@ export function compareVersions(a: string, b: string): number {
 
 /** Запрашивает последний релиз. Возвращает текст ошибки вместо исключения. */
 export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> {
+  const feed = await fromFeed();
+  if (feed) return feed;
   try {
     const response = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } });
     if (!response.ok) return { error: `GitHub ответил ${response.status}. Проверьте связь и повторите.` };
@@ -47,7 +84,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> 
       current: APP_VERSION,
       latest,
       hasUpdate: compareVersions(latest, APP_VERSION) > 0,
-      url: asset?.browser_download_url ?? APK_MIRROR_URL,
+      url: asset?.browser_download_url ?? APK_DIRECT_URL,
       notes: (data.body ?? '').split('\n').slice(0, 6).join('\n'),
       publishedAt: data.published_at ?? ''
     };

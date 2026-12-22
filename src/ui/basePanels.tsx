@@ -252,7 +252,7 @@ export function UpdatePanel({ onClose }: { onClose: () => void }) {
         <div className="border border-ufo-line/60 bg-black/25 p-2">
           <Stat label="установлено" value={APP_VERSION} />
           <p className="mt-1 text-[10px] leading-snug text-ufo-dim">
-            Проверка идёт через GitHub Releases. Игра работает офлайн, интернет нужен только для обновления.
+            Проверка идёт через витрину обновлений, запасной канал — GitHub Releases. Игра работает офлайн, интернет нужен только для обновления.
           </p>
         </div>
 
