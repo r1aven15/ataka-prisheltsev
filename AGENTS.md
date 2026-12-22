@@ -7,7 +7,7 @@
 ## Команды
 - `npm run dev` — dev-сервер на `http://localhost:12000` (0.0.0.0).
 - `npm run build` — `tsc --noEmit` + vite build в `dist/` (PWA, service worker).
-- `npm test` — типы + 231 юнит-тест (`tests/unit`).
+- `npm test` — типы + 236 юнит-тестов (`tests/unit`).
 - `npm run test:e2e` — Playwright, конфиг `playwright.config.ts`, preview на 4173, скриншоты в `docs/screenshots`.
 - `npm run android:apk` — сборка debug + release APK в `dist/android/` (`app-debug.apk`, `app-release.apk`).
 
@@ -33,6 +33,7 @@ JDK 17 не подходит: `error: invalid source release: 21`. `apksigner` �
 - `src/logic/mapgen.ts` — генерация карты по биому + `reachableFrom` для проверки связности.
 - `src/logic/missions.ts` — 8 целей операций, ротация, командиры, финал кампании (`campaignComplete`).
 - ИИ пришельцев: `bestApproachPath` (укрытия), `bestRetreatPath` (отход раненых), `bestTargetFor` (цель с учётом укрытия).
+- `src/game/ambience.ts` — фоновая атмосфера биома и погоды; `damageCoverNear` в `battle.ts` — разрушение укрытий.
 - `src/game/*` — Three.js: `engine.ts` (рендерер, постобработка), `battleView.ts` (карта, юниты, подсветка),
   `globeView.ts` (глобус), `textures.ts` (процедурные текстуры), `models.ts` (low-poly), `fx.ts` (эффекты).
 - `src/store/gameStore.ts` — Zustand, единственная точка входа для UI; в `window.__GAME__` для e2e.

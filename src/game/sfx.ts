@@ -66,6 +66,9 @@ class SfxEngine {
     }
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.enabled ? 0.32 : 0, this.ctx.currentTime, 0.02);
     if (this.enabled) this.init();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ataka:sfx', { detail: this.enabled }));
+    }
     return this.enabled;
   }
 

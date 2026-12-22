@@ -1,6 +1,6 @@
 /** Правила пошагового боя: движение, стрельба, реакция, ИИ пришельцев. */
 import { classById, explosiveMultiplier, healMultiplier } from './classes';
-import { coverAt, distance, idx, isWalkable, tileAt } from './grid';
+import { coverAt, distance, idx, isBlocking, isWalkable, tileAt } from './grid';
 import { canSee, computeVisibility, hasLineOfSight } from './los';
 import { generateMap } from './mapgen';
 import { createObjective, objectiveComplete, refreshObjective } from './missions';
@@ -15,7 +15,8 @@ import type {
   MissionType,
   PickupKind,
   ShotResult,
-  Soldier
+  Soldier,
+  Tile
 } from './types';
 
 const MAX_LOG = 60;
@@ -475,6 +476,37 @@ export function applyLethal(state: BattleState, target: BattleUnit, cause: strin
   return 'dead';
 }
 
+const COVER_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1]
+];
+
+/** Пуля или осколок крошит укрытие рядом с целью: стены и ящики разрушаются постепенно. */
+export function damageCoverNear(state: BattleState, target: BattleUnit, amount = 14): 'damaged' | 'destroyed' | null {
+  let cover: Tile | null = null;
+  for (const [dx, dy] of COVER_DIRS) {
+    const tile = tileAt(state.map, target.x + dx, target.y + dy);
+    if (tile?.object && isBlocking(tile) && tile.objHp > 0) {
+      cover = tile;
+      break;
+    }
+  }
+  if (!cover) return null;
+  cover.objHp -= amount;
+  if (cover.objHp > 0) return 'damaged';
+  cover.object = null;
+  cover.objHp = 0;
+  cover.cover = 0;
+  log(state, `Укрытие рядом с ${target.name} разрушено.`);
+  return 'destroyed';
+}
+
 export function shoot(
   state: BattleState,
   shooterId: string,
@@ -514,6 +546,12 @@ export function shoot(
       killed = result === 'dead';
       if (target.faction === 'alien') shooter.kills += 1;
     }
+  }
+
+  // Промах не проходит бесследно: пуля крошит укрытие рядом с целью.
+  if (!hit) {
+    const coverRng = makeRng(state.seed + state.turn * 131 + shooter.x * 17 + target.x * 7 + target.y * 3);
+    if (coverRng.chance(35)) damageCoverNear(state, target);
   }
 
   state.events.push({
