@@ -909,10 +909,81 @@ export function tickObjective(state: BattleState): void {
   checkOutcome(state);
 }
 
-function bestTargetFor(state: BattleState, alien: BattleUnit): BattleUnit | null {
+/**
+ * Цель пришельца: раненые в приоритете, но боец в укрытии получает фору.
+ * Так ИИ не тратит очередь на того, кого всё равно прикрывает стена.
+ */
+export function bestTargetFor(state: BattleState, alien: BattleUnit): BattleUnit | null {
   const visible = aliveSquad(state).filter((u) => canSee(state, alien.id, u.id));
   if (!visible.length) return null;
-  return visible.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+  const score = (unit: BattleUnit) =>
+    unit.hp / unit.maxHp + Math.min(2, coverAt(state.map, unit.x, unit.y)) * 0.12;
+  return visible.sort((a, b) => score(a) - score(b))[0];
+}
+
+/** Клетка подхода: ближе к цели, но с укрытием. Возвращает полный путь. */
+export function bestApproachPath(
+  state: BattleState,
+  alien: BattleUnit,
+  goal: { x: number; y: number }
+): PathPoint[] | null {
+  const budget = Math.max(0, alien.tu - overwatchCost(alien));
+  if (budget < 8) return null;
+  const reach = reachable(state.map, alien, budget);
+  let best: { x: number; y: number } | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const [index] of reach) {
+    const x = index % state.map.w;
+    const y = Math.floor(index / state.map.w);
+    if (unitAt(state, x, y)) continue;
+    const score = distance(x, y, goal.x, goal.y) - Math.min(2, coverAt(state.map, x, y)) * 2.2;
+    if (score < bestScore) {
+      bestScore = score;
+      best = { x, y };
+    }
+  }
+  if (!best || (best.x === alien.x && best.y === alien.y)) return null;
+  const path = pathTo(state.map, reach, best);
+  return path.length > 1 ? path : null;
+}
+
+/** Клетка отхода: дальше от угрозы и с укрытием. Возвращает полный путь. */
+export function bestRetreatPath(
+  state: BattleState,
+  alien: BattleUnit,
+  threat: { x: number; y: number }
+): PathPoint[] | null {
+  const budget = Math.max(0, alien.tu - overwatchCost(alien));
+  if (budget < 8) return null;
+  const reach = reachable(state.map, alien, budget);
+  const current = distance(alien.x, alien.y, threat.x, threat.y);
+  let best: { x: number; y: number } | null = null;
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const [index] of reach) {
+    const x = index % state.map.w;
+    const y = Math.floor(index / state.map.w);
+    if (unitAt(state, x, y)) continue;
+    const score = distance(x, y, threat.x, threat.y) + Math.min(2, coverAt(state.map, x, y)) * 1.5;
+    if (score > bestScore) {
+      bestScore = score;
+      best = { x, y };
+    }
+  }
+  if (!best || distance(best.x, best.y, threat.x, threat.y) <= current + 0.5) return null;
+  const path = pathTo(state.map, reach, best);
+  return path.length > 1 ? path : null;
+}
+
+/** Двигает пришельца по готовому пути и запускает реакционный огонь. */
+function moveAlien(state: BattleState, alien: BattleUnit, path: PathPoint[]): boolean {
+  if (path.length < 2) return false;
+  const last = path[path.length - 1];
+  alien.x = last.x;
+  alien.y = last.y;
+  alien.tu = Math.max(0, alien.tu - last.cost);
+  state.events.push({ type: 'move', id: alien.id, path: path.map((p) => ({ x: p.x, y: p.y })) });
+  reactionFireAtMover(state, alien);
+  return true;
 }
 
 /** Пришелец занимает позицию для наблюдения, если после действий остались TU. */
@@ -934,6 +1005,15 @@ function alienActCore(state: BattleState, alien: BattleUnit) {
     alien.ammoReserve -= need;
   }
   const target = bestTargetFor(state, alien);
+
+  // Тяжело раненный пришелец не геройствует: уходит из-под огня, даже если может стрелять.
+  if (target && alien.hp <= alien.maxHp * 0.35) {
+    const retreat = bestRetreatPath(state, alien, target);
+    if (retreat && moveAlien(state, alien, retreat)) {
+      log(state, `${alien.name}: отступает, прикрывая рану.`);
+      return;
+    }
+  }
 
   if (target) {
     if (alien.tu >= weapon.tuSnap) {
@@ -958,15 +1038,8 @@ function alienActCore(state: BattleState, alien: BattleUnit) {
       return;
     }
     // Мало очков — отходим в укрытие подальше от цели.
-    const retreat = pathFor(state, alien.id, { x: alien.x + Math.sign(alien.x - target.x) * 2, y: alien.y + Math.sign(alien.y - target.y) * 2 });
-    if (retreat.length > 1) {
-      const step = retreat[Math.min(2, retreat.length - 1)];
-      alien.x = step.x;
-      alien.y = step.y;
-      alien.tu = Math.max(0, alien.tu - 8);
-      state.events.push({ type: 'move', id: alien.id, path: [{ x: step.x, y: step.y }] });
-      reactionFireAtMover(state, alien);
-    }
+    const retreat = bestRetreatPath(state, alien, target);
+    if (retreat) moveAlien(state, alien, retreat);
     return;
   }
 
@@ -989,15 +1062,8 @@ function alienActCore(state: BattleState, alien: BattleUnit) {
         }
       }
     }
-    if (path.length > 1) {
-      const last = path[path.length - 1];
-      alien.x = last.x;
-      alien.y = last.y;
-      alien.tu = Math.max(0, alien.tu - last.cost);
-      state.events.push({ type: 'move', id: alien.id, path: path.map((p) => ({ x: p.x, y: p.y })) });
-      reactionFireAtMover(state, alien);
-      return;
-    }
+    const approach = bestApproachPath(state, alien, goal) ?? path;
+    if (moveAlien(state, alien, approach)) return;
   }
 
   patrolStep(state, alien);

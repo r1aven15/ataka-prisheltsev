@@ -69,28 +69,32 @@ export function compareVersions(a: string, b: string): number {
 
 /** Запрашивает последний релиз. Возвращает текст ошибки вместо исключения. */
 export async function checkForUpdate(): Promise<UpdateInfo | { error: string }> {
-  const feed = await fromFeed();
-  if (feed) return feed;
+  // GitHub Releases — основной канал: релиз живёт постоянно, а витрина стенда может исчезнуть.
   try {
     const response = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } });
-    if (!response.ok) return { error: `GitHub ответил ${response.status}. Проверьте связь и повторите.` };
-    const data = (await response.json()) as { tag_name?: string; name?: string; body?: string; published_at?: string; assets?: { name: string; browser_download_url: string }[] };
-    // Тег релиза может быть «latest» — тогда номер берём из названия («АТАКА ПРИШЕЛЬЦЕВ 1.3.0»).
-    const tag = (data.tag_name ?? '').replace(/^v/i, '');
-    const latest = /^\d/.test(tag) ? tag : (/(\d+\.\d+(?:\.\d+)?)/.exec(data.name ?? '')?.[1] ?? '');
-    if (!latest) return { error: 'В релизе нет номера версии.' };
-    const asset = data.assets?.find((a) => a.name === 'app-release.apk') ?? data.assets?.find((a) => a.name.endsWith('.apk'));
-    return {
-      current: APP_VERSION,
-      latest,
-      hasUpdate: compareVersions(latest, APP_VERSION) > 0,
-      url: asset?.browser_download_url ?? APK_DIRECT_URL,
-      notes: (data.body ?? '').split('\n').slice(0, 6).join('\n'),
-      publishedAt: data.published_at ?? ''
-    };
+    if (response.ok) {
+      const data = (await response.json()) as { tag_name?: string; name?: string; body?: string; published_at?: string; assets?: { name: string; browser_download_url: string }[] };
+      // Тег релиза может быть «latest» — тогда номер берём из названия («АТАКА ПРИШЕЛЬЦЕВ 1.3.0»).
+      const tag = (data.tag_name ?? '').replace(/^v/i, '');
+      const latest = /^\d/.test(tag) ? tag : (/(\d+\.\d+(?:\.\d+)?)/.exec(data.name ?? '')?.[1] ?? '');
+      if (latest) {
+        const asset = data.assets?.find((a) => a.name === 'app-release.apk') ?? data.assets?.find((a) => a.name.endsWith('.apk'));
+        return {
+          current: APP_VERSION,
+          latest,
+          hasUpdate: compareVersions(latest, APP_VERSION) > 0,
+          url: asset?.browser_download_url ?? APK_MIRROR_URL,
+          notes: (data.body ?? '').split('\n').slice(0, 6).join('\n'),
+          publishedAt: data.published_at ?? ''
+        };
+      }
+    }
   } catch {
-    return { error: 'Не удалось связаться с GitHub. Проверьте интернет.' };
+    // Сеть недоступна — пробуем витрину стенда.
   }
+  const feed = await fromFeed();
+  if (feed) return feed;
+  return { error: 'Не удалось проверить обновления. Проверьте интернет и повторите.' };
 }
 
 /** Открывает ссылку во внешнем браузере (в APK — через системный интент). */

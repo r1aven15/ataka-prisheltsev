@@ -1,2 +1,0 @@
-4a645b289144fe4d78ab3c01e5abe6af22cfab9a800e72489c231d9ae8602d32  app-release.apk
-bb4804bb9193e426cb93ddf59de6f0f31ed21b10be37abd3427f6238fd38e878  app-debug.apk
