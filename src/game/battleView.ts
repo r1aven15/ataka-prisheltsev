@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { idx, tileAt } from '../logic/grid';
 import { BIOMES } from '../logic/biomes';
 import { weatherStyle } from '../logic/weather';
+import { reachStyle } from '../logic/visibility';
 import { makeRng } from '../logic/rng';
 const PICKUP_COLORS: Record<string, number> = {
   stim: 0x64ff9b,
@@ -101,6 +102,7 @@ export class BattleView {
   private objects: { mesh: THREE.InstancedMesh; tiles: number[]; matrices: THREE.Matrix4[] }[] = [];
   private hoverBox: THREE.LineSegments;
   private reachMesh: THREE.Mesh | null = null;
+  private reachBorder: THREE.LineSegments | null = null;
   private pathGroup = new THREE.Group();
   private ring: THREE.Mesh;
   private sun: THREE.DirectionalLight;
@@ -860,29 +862,58 @@ export class BattleView {
       (this.reachMesh.material as THREE.Material).dispose();
       this.reachMesh = null;
     }
+    if (this.reachBorder) {
+      this.engine.scene.remove(this.reachBorder);
+      this.reachBorder.geometry.dispose();
+      (this.reachBorder.material as THREE.Material).dispose();
+      this.reachBorder = null;
+    }
     if (!tiles || !tiles.length || !this.state) return;
     const { map } = this.state;
+    const style = reachStyle(map.biome);
     const geometries: THREE.BufferGeometry[] = [];
+    const borders: number[] = [];
     for (const tile of tiles) {
+      const cx = tile.x - map.w / 2 + 0.5;
+      const cz = tile.y - map.h / 2 + 0.5;
+      const top = tileTop(tileAt(map, tile.x, tile.y)) + 0.012;
       const geo = new THREE.PlaneGeometry(0.94, 0.94);
       geo.rotateX(-Math.PI / 2);
-      geo.translate(
-        tile.x - map.w / 2 + 0.5,
-        tileTop(tileAt(map, tile.x, tile.y)) + 0.012,
-        tile.y - map.h / 2 + 0.5
-      );
+      geo.translate(cx, top, cz);
       geometries.push(geo);
+
+      // Контур клетки: на снегу заливка без рамки сливается с землёй.
+      const h = 0.47;
+      const corners = [
+        [cx - h, cz - h],
+        [cx + h, cz - h],
+        [cx + h, cz + h],
+        [cx - h, cz + h]
+      ];
+      for (let i = 0; i < 4; i++) {
+        const a = corners[i];
+        const b = corners[(i + 1) % 4];
+        borders.push(a[0], top + 0.006, a[1], b[0], top + 0.006, b[1]);
+      }
     }
     const merged = mergeGeometries(geometries, false)!;
     geometries.forEach((geo) => geo.dispose());
     const material = new THREE.MeshBasicMaterial({
-      color: 0x5cf0d2,
+      color: style.fill,
       transparent: true,
-      opacity: 0.1,
+      opacity: style.fillOpacity,
       depthWrite: false
     });
     this.reachMesh = new THREE.Mesh(merged, material);
     this.engine.scene.add(this.reachMesh);
+
+    const borderGeo = new THREE.BufferGeometry();
+    borderGeo.setAttribute('position', new THREE.Float32BufferAttribute(borders, 3));
+    this.reachBorder = new THREE.LineSegments(
+      borderGeo,
+      new THREE.LineBasicMaterial({ color: style.border, transparent: true, opacity: style.borderOpacity })
+    );
+    this.engine.scene.add(this.reachBorder);
   }
 
   setPath(points: { x: number; y: number }[] | null) {

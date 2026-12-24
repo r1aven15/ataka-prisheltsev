@@ -1,6 +1,5 @@
 /** Тактический бой: 3D-сцена, HUD, действия, панели. */
 import { useEffect, useRef, useState } from 'react';
-import { ambience, ambienceProfile } from '../game/ambience';
 import { BattleView } from '../game/battleView';
 import { initialQuality } from '../game/quality';
 import { sfx } from '../game/sfx';
@@ -215,12 +214,6 @@ export function BattleHud() {
       window.removeEventListener('keydown', onKey);
     };
   }, [confirm]);
-
-  useEffect(() => {
-    if (!battle) return;
-    ambience.start(ambienceProfile(battle.map.biome, battle.map.weather));
-    return () => ambience.stop();
-  }, [battle?.map.biome, battle?.map.weather]);
 
   const downedSeen = useRef<Set<string>>(new Set());
   useEffect(() => {

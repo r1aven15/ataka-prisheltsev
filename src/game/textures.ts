@@ -406,6 +406,10 @@ export function createGroundTexture(kind: 'grass' | 'dirt' | 'road' | 'floor' | 
     }
     // Проталины и лёд.
     blotches(10, ['#9fb6c6', '#e8f4fa'], 6, 20, [0.15, 0.3]);
+    // Шов плитки: на белом снегу без него не видно границ хода.
+    ctx.strokeStyle = 'rgba(74, 104, 122, 0.38)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, size - 2, size - 2);
   } else if (kind === 'concrete') {
     fill('#6d7276');
     // Бетонные плиты: швы по краям и мелкая крошка.
