@@ -444,7 +444,7 @@ export function shotChance(state: BattleState, shooterId: string, targetId: stri
   const height = (tileAt(state.map, shooter.x, shooter.y)?.height ?? 0) - (tileAt(state.map, target.x, target.y)?.height ?? 0);
   // Мораль ниже 55 снижает меткость: пси-удар Серых и потери в отряде теперь реально мешают стрелять.
   const moralePenalty = Math.max(0, 55 - shooter.morale) * 0.5;
-  const chance = shooter.aim + weaponAim - distancePenalty - cover + height * 4 - moralePenalty;
+  const chance = shooter.aim + (shooter.aimBonus ?? 0) + weaponAim - distancePenalty - cover + height * 4 - moralePenalty;
   return Math.round(Math.min(95, Math.max(5, chance)));
 }
 
@@ -947,6 +947,56 @@ export function tickObjective(state: BattleState): void {
   checkOutcome(state);
 }
 
+const COMMAND_RADIUS = 8;
+const COMMAND_COOLDOWN = 3;
+const QUEEN_SCREAM_MORALE = 18;
+const QUEEN_SCREAM_RADIUS = 9;
+
+/**
+ * Способность командира пришельцев. Надзиратель усиливает меткость ближних,
+ * королева бьёт по морали отряда. Перезарядка считается в ходах пришельцев.
+ */
+export function commanderAbility(state: BattleState, alien: BattleUnit): boolean {
+  if (state.outcome !== 'ongoing' || !alien.alive) return false;
+  const kind = alien.alienId;
+  if (kind !== 'overseer' && kind !== 'queen') return false;
+
+  const cooldown = alien.abilityCooldown ?? 0;
+  if (cooldown > 0) {
+    alien.abilityCooldown = cooldown - 1;
+    return false;
+  }
+
+  if (kind === 'overseer') {
+    const allies = aliveAliens(state).filter(
+      (other) => other.id !== alien.id && distance(other.x, other.y, alien.x, alien.y) <= COMMAND_RADIUS
+    );
+    if (!allies.length) return false;
+    alien.tu = Math.max(0, alien.tu - 20);
+    for (const ally of allies) {
+      ally.aimBonus = (ally.aimBonus ?? 0) + 12;
+      ally.tu = Math.min(ally.maxTu, ally.tu + 10);
+      state.events.push({ type: 'psionic', from: { x: alien.x, y: alien.y }, to: { x: ally.x, y: ally.y } });
+    }
+    alien.abilityCooldown = COMMAND_COOLDOWN;
+    log(state, `${alien.name}: приказ по сети — ${allies.length} пришельц(ам) +12 к меткости.`);
+    return true;
+  }
+
+  const victims = aliveSquad(state).filter((unit) => distance(unit.x, unit.y, alien.x, alien.y) <= QUEEN_SCREAM_RADIUS);
+  if (!victims.length) return false;
+  alien.tu = Math.max(0, alien.tu - 25);
+  for (const unit of victims) {
+    let pressure = state.psiShield ? Math.round(QUEEN_SCREAM_MORALE / 2) : QUEEN_SCREAM_MORALE;
+    if (unit.classId === 'psion') pressure = Math.round(pressure * 0.5);
+    unit.morale = Math.max(0, unit.morale - pressure);
+    state.events.push({ type: 'psionic', from: { x: alien.x, y: alien.y }, to: { x: unit.x, y: unit.y } });
+  }
+  alien.abilityCooldown = COMMAND_COOLDOWN;
+  log(state, `${alien.name}: психический крик — отряд теряет мораль (-${QUEEN_SCREAM_MORALE}).`);
+  return true;
+}
+
 /**
  * Цель пришельца: раненые в приоритете, но боец в укрытии получает фору.
  * Так ИИ не тратит очередь на того, кого всё равно прикрывает стена.
@@ -1042,6 +1092,7 @@ function alienActCore(state: BattleState, alien: BattleUnit) {
     alien.ammo += need;
     alien.ammoReserve -= need;
   }
+  commanderAbility(state, alien);
   const target = bestTargetFor(state, alien);
 
   // Тяжело раненный пришелец не геройствует: уходит из-под огня, даже если может стрелять.
@@ -1248,6 +1299,7 @@ export function beginAlienTurn(state: BattleState): void {
   for (const alien of activeAliens(state)) {
     alien.tu = alien.maxTu;
     alien.overwatch = false;
+    alien.aimBonus = 0;
   }
   for (const alien of aliveAliens(state)) {
     if (!isStunned(alien)) continue;

@@ -100,6 +100,10 @@ export interface BattleUnit {
   alive: boolean;
   /** Последняя известная позиция для ИИ пришельцев. */
   lastKnown?: { x: number; y: number };
+  /** Бонус к меткости от приказа надзирателя: живёт один ход пришельцев. */
+  aimBonus?: number;
+  /** Перезарядка способности командира в ходах пришельцев. */
+  abilityCooldown?: number;
   kills: number;
   shots: number;
   hits: number;

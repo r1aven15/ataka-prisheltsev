@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { idx, tileAt } from '../logic/grid';
 import { BIOMES } from '../logic/biomes';
+import { weatherStyle } from '../logic/weather';
 import { makeRng } from '../logic/rng';
 const PICKUP_COLORS: Record<string, number> = {
   stim: 0x64ff9b,
@@ -121,6 +122,10 @@ export class BattleView {
   private cameraDir = new THREE.Vector3();
   private grass: THREE.InstancedMesh | null = null;
   private weather: THREE.Points | null = null;
+  private weatherLines: THREE.LineSegments | null = null;
+  private lightning: THREE.PointLight | null = null;
+  private lightningTimer = 0;
+  private lightningFlash = 0;
   private weatherSpeed = 0;
   private weatherDrift = 0;
   private weatherArea = { w: 100, h: 100 };
@@ -501,51 +506,94 @@ export class BattleView {
     this.engine.scene.add(wreck);
   }
 
-  /** Погода: один Points на карту, без постэффектов и лишних draw calls. */
-  private buildWeather(map: BattleState['map'], biome: (typeof BIOMES)[keyof typeof BIOMES]) {
+  /** Очищает погодные объекты перед сменой карты. */
+  private clearWeather() {
     if (this.weather) {
       this.engine.scene.remove(this.weather);
       this.weather.geometry.dispose();
       (this.weather.material as THREE.Material).dispose();
       this.weather = null;
     }
+    if (this.weatherLines) {
+      this.engine.scene.remove(this.weatherLines);
+      this.weatherLines.geometry.dispose();
+      (this.weatherLines.material as THREE.Material).dispose();
+      this.weatherLines = null;
+    }
+    if (this.lightning) {
+      this.engine.scene.remove(this.lightning);
+      this.lightning.dispose();
+      this.lightning = null;
+    }
+  }
+
+  /** Погода: дождь — штрихи с молниями, снег и пыль — точки. Всё одним draw call. */
+  private buildWeather(map: BattleState['map'], biome: (typeof BIOMES)[keyof typeof BIOMES]) {
+    this.clearWeather();
     this.weatherArea = { w: map.w, h: map.h };
-    if (biome.weather === 'clear') return;
+    const style = weatherStyle(biome.weather);
+    if (!style) return;
 
     const count = this.engine.quality === 'low' ? 420 : this.engine.quality === 'medium' ? 800 : 1300;
-    const positions = new Float32Array(count * 3);
     const rng = makeRng(map.w * 131 + map.h * 17);
     const top = 16;
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = rng.range(-map.w / 2, map.w / 2);
-      positions[i * 3 + 1] = rng.range(0, top);
-      positions[i * 3 + 2] = rng.range(-map.h / 2, map.h / 2);
+    const halfW = map.w / 2;
+    const halfH = map.h / 2;
+
+    if (style.streak > 0) {
+      const positions = new Float32Array(count * 6);
+      for (let i = 0; i < count; i++) {
+        const x = rng.range(-halfW, halfW);
+        const y = rng.range(0, top);
+        const z = rng.range(-halfH, halfH);
+        positions[i * 6] = x;
+        positions[i * 6 + 1] = y;
+        positions[i * 6 + 2] = z;
+        positions[i * 6 + 3] = x;
+        positions[i * 6 + 4] = y - style.streak;
+        positions[i * 6 + 5] = z;
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const material = new THREE.LineBasicMaterial({
+        color: style.color,
+        transparent: true,
+        opacity: style.opacity,
+        depthWrite: false
+      });
+      this.weatherLines = new THREE.LineSegments(geometry, material);
+      this.weatherLines.frustumCulled = false;
+      this.engine.scene.add(this.weatherLines);
+    } else {
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = rng.range(-halfW, halfW);
+        positions[i * 3 + 1] = rng.range(0, top);
+        positions[i * 3 + 2] = rng.range(-halfH, halfH);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const material = new THREE.PointsMaterial({
+        color: style.color,
+        size: style.size,
+        transparent: true,
+        opacity: style.opacity,
+        depthWrite: false,
+        sizeAttenuation: true
+      });
+      this.weather = new THREE.Points(geometry, material);
+      this.weather.frustumCulled = false;
+      this.engine.scene.add(this.weather);
     }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
 
-    const style =
-      biome.weather === 'rain'
-        ? { color: 0x9fc4d8, size: 0.075, speed: 22, drift: 1.5, opacity: 0.55 }
-        : biome.weather === 'snow'
-          ? { color: 0xeaf6ff, size: 0.11, speed: 2.6, drift: 0.8, opacity: 0.8 }
-          : biome.weather === 'dust'
-            ? { color: 0xd8b888, size: 0.1, speed: 1.8, drift: 2.6, opacity: 0.45 }
-            : { color: 0xbfd4e0, size: 0.16, speed: 0.7, drift: 0.4, opacity: 0.3 };
-
-    const material = new THREE.PointsMaterial({
-      color: style.color,
-      size: style.size,
-      transparent: true,
-      opacity: style.opacity,
-      depthWrite: false,
-      sizeAttenuation: true
-    });
-    this.weather = new THREE.Points(geometry, material);
-    this.weather.frustumCulled = false;
     this.weatherSpeed = style.speed;
     this.weatherDrift = style.drift;
-    this.engine.scene.add(this.weather);
+    if (style.lightning) {
+      this.lightning = new THREE.PointLight(0xbcd7ff, 0, 80);
+      this.lightning.position.set(0, 22, 0);
+      this.engine.scene.add(this.lightning);
+      this.lightningTimer = 2 + rng.range(0, 5);
+    }
   }
 
   private syncUnits(state: BattleState) {
@@ -968,15 +1016,38 @@ export class BattleView {
 
   private update = (dt: number, elapsed: number) => {
     this.fx.update(dt);
-    if (this.weather) {
+    const top = 16;
+    const halfW = this.weatherArea.w / 2;
+    const halfH = this.weatherArea.h / 2;
+    const gust = 1 + Math.sin(elapsed * 0.9) * 0.4;
+    if (this.weatherLines) {
+      const attr = this.weatherLines.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const array = attr.array as Float32Array;
+      for (let i = 0; i < array.length; i += 6) {
+        array[i + 1] -= this.weatherSpeed * dt;
+        array[i + 4] -= this.weatherSpeed * dt;
+        array[i] += this.weatherDrift * dt;
+        array[i + 3] += this.weatherDrift * dt;
+        if (array[i + 4] < 0) {
+          array[i + 1] += top;
+          array[i + 4] += top;
+        }
+        if (array[i] > halfW) {
+          array[i] -= this.weatherArea.w;
+          array[i + 3] -= this.weatherArea.w;
+        }
+        if (array[i] < -halfW) {
+          array[i] += this.weatherArea.w;
+          array[i + 3] += this.weatherArea.w;
+        }
+      }
+      attr.needsUpdate = true;
+    } else if (this.weather) {
       const attr = this.weather.geometry.getAttribute('position') as THREE.BufferAttribute;
       const array = attr.array as Float32Array;
-      const top = 16;
-      const halfW = this.weatherArea.w / 2;
-      const halfH = this.weatherArea.h / 2;
       for (let i = 0; i < array.length; i += 3) {
         array[i + 1] -= this.weatherSpeed * dt;
-        array[i] += this.weatherDrift * dt;
+        array[i] += this.weatherDrift * gust * dt;
         if (array[i + 1] < 0) array[i + 1] += top;
         if (array[i] > halfW) array[i] -= this.weatherArea.w;
         if (array[i] < -halfW) array[i] += this.weatherArea.w;
@@ -984,6 +1055,19 @@ export class BattleView {
         if (array[i + 2] < -halfH) array[i + 2] += this.weatherArea.h;
       }
       attr.needsUpdate = true;
+    }
+    if (this.lightning) {
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningFlash = 0.16;
+        this.lightningTimer = 4 + Math.random() * 6;
+      }
+      if (this.lightningFlash > 0) {
+        this.lightningFlash = Math.max(0, this.lightningFlash - dt);
+        this.lightning.intensity = this.lightningFlash * 320;
+      } else {
+        this.lightning.intensity = 0;
+      }
     }
     this.target.lerp(this.desired, Math.min(1, dt * 6));
     this.distance += (this.desiredDistance - this.distance) * Math.min(1, dt * 6);
@@ -1264,6 +1348,7 @@ export class BattleView {
     for (const view of this.unitViews.values()) view.bar.dispose();
     this.unitViews.clear();
     this.fx.dispose();
+    this.clearWeather();
     this.engine.dispose();
     const debug = window as unknown as { __BATTLE__?: BattleView };
     if (debug.__BATTLE__ === this) delete debug.__BATTLE__;
