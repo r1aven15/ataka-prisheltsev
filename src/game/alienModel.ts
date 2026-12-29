@@ -182,6 +182,31 @@ export function buildAlien(kind: 'grey' | 'brute'): UnitModel {
   }
   head.add(skull.build());
 
+  // Гибкие отростки: у «Серого» усики на затылке, у «Броненосца» — выхлопные трубки на спине.
+  const sway = new THREE.Group();
+  if (isBrute) {
+    sway.position.set(0, 0.2 * s, -0.19 * s);
+    const tubes = new Part();
+    const vents = new Part();
+    for (const side of [-1, 1]) {
+      tubes.add(cyl(0.024 * s, 0.03 * s, 0.24 * s, 7), metal, { x: side * 0.13 * s, y: 0.05 * s, z: -0.05 * s, rx: -0.55, rz: side * 0.2 });
+      tubes.add(cyl(0.034 * s, 0.03 * s, 0.04 * s, 8), armorTrim, { x: side * 0.155 * s, y: 0.15 * s, z: -0.11 * s, rx: -0.55, rz: side * 0.2 });
+      vents.light(ball(0.018 * s, 6, 5), eyeGlow, { x: side * 0.168 * s, y: 0.18 * s, z: -0.13 * s });
+    }
+    sway.add(tubes.build(), vents.build());
+    torso.add(sway);
+  } else {
+    sway.position.set(0, 0.16 * s, -0.09 * s);
+    const tendrils = new Part();
+    for (const side of [-1, 1]) {
+      tendrils.add(cyl(0.012 * s, 0.02 * s, 0.26 * s, 6), skinDark, { x: side * 0.055 * s, y: 0.11 * s, z: -0.1 * s, rx: -1.0, rz: side * 0.18 });
+      tendrils.add(ball(0.022 * s, 7, 6), skinLight, { x: side * 0.075 * s, y: 0.22 * s, z: -0.2 * s });
+      tendrils.add(cone(0.014 * s, 0.07 * s, 5), bone, { x: side * 0.085 * s, y: 0.27 * s, z: -0.24 * s, rx: -1.0, rz: side * 0.18 });
+    }
+    sway.add(tendrils.build());
+    head.add(sway);
+  }
+
   const arm = (side: number) => {
     const part = new Part();
     const pivot = new THREE.Group();
@@ -298,6 +323,7 @@ export function buildAlien(kind: 'grey' | 'brute'): UnitModel {
     head,
     weapon,
     muzzle,
+    sway,
     parts: [torso, head, leftArm, rightArm],
     restPose: { leftArm: 0.1, rightArm: -0.1, leftArmZ: 0.06, weaponZ: 0 },
     aimPose: { leftArm: -1.05, rightArm: -1.2, leftArmZ: 0.5, weaponZ: 0.05 }
