@@ -24,6 +24,8 @@ export interface UnitModel {
   head: THREE.Object3D;
   weapon: THREE.Object3D;
   muzzle: THREE.Object3D;
+  /** Гибкая часть (антенна, трубки): покачивается от ветра в такт анимации. */
+  sway?: THREE.Object3D;
   /** Части для эффекта гибели. */
   parts: THREE.Object3D[];
   /** Поза прицеливания: к чему стремимся при выстреле. */
