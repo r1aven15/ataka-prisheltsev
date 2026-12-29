@@ -39,9 +39,9 @@ jobs:
 
   pages:
     name: Публикация PWA на GitHub Pages
-    # Зеркало отдаёт APK из репозитория (dist/android) — те же байты, что в GitHub Release.
-    # Пересобранный здесь APK подписывается заново и его SHA-256 не совпал бы с релизом.
-    needs: [test]
+    # Зеркало отдаёт те же APK, что лежат в GitHub Release `latest`: файлы забираются
+    # из релиза после сборки android-джобы, поэтому SHA-256 на сайте совпадает с релизом.
+    needs: [test, android]
     # Тег не может деплоить в github-pages (правило защиты среды), поэтому зеркало обновляем
     # только с main: иначе прогон по тегу падает красным крестом после успешных тестов и APK.
     if: github.ref == 'refs/heads/main'
@@ -55,19 +55,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Забрать APK релиза до сборки
-        # vite build чистит dist/, поэтому файлы уносим заранее.
-        run: |
-          test -f dist/android/app-release.apk
-          test -f dist/android/app-debug.apk
-          mkdir -p /tmp/apk
-          cp dist/android/*.apk /tmp/apk/
       - run: npm ci
       - run: npm run build
       - name: APK рядом с игрой (зеркало)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p dist/download
-          cp /tmp/apk/*.apk dist/download/
+          gh release download latest --repo "${{ github.repository }}" --pattern '*.apk' --dir dist/download --clobber
           ls -l dist/download
           (cd dist/download && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: actions/configure-pages@v5
