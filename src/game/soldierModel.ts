@@ -1,15 +1,17 @@
 /** Боец отряда: процедурная low-poly модель с бронёй по тиру, снаряжением и винтовкой. */
 import * as THREE from 'three';
 import { PALETTE } from './theme';
-import { Part, box, capsule, cyl, ball, SOLDIER_ACCENTS, armorTier, type UnitModel } from './modelKit';
+import { Part, box, capsule, cyl, ball, torus, SOLDIER_ACCENTS, armorTier, type UnitModel } from './modelKit';
+import { ROLE_COLORS, type SoldierRole } from './roles';
 
 /**
  * Боец отряда. Силуэт как в X-COM: шлем с визором и «бровью», нагрудник с фаской,
  * наплечники, наколенники, берцы, ранец с баллонами и антенной, винтовка в двух руках.
  */
-export function buildSoldier(armor = 0, accent = 0): UnitModel {
+export function buildSoldier(armor = 0, accent = 0, role?: SoldierRole): UnitModel {
   const tier = armorTier(armor);
-  const accentColor = SOLDIER_ACCENTS[accent % SOLDIER_ACCENTS.length];
+  // Роль задаёт цвет брони и значок; без роли остаётся старый акцент по имени бойца.
+  const accentColor = role ? ROLE_COLORS[role] : SOLDIER_ACCENTS[accent % SOLDIER_ACCENTS.length];
   const suit = tier === 2 ? 0x4d6272 : tier === 1 ? 0x51646e : 0x566a60;
   const suitDark = tier === 2 ? 0x3a4e5b : tier === 1 ? 0x3f5059 : 0x45564d;
   const plate = tier === 2 ? 0x8ba4b5 : 0x74899a;
@@ -121,29 +123,34 @@ export function buildSoldier(armor = 0, accent = 0): UnitModel {
     chest.light(box(0.05, 0.02, 0.02), accentColor, { x: -0.065, y: 0.105, z: 0.152 });
     chest.light(box(0.02, 0.02, 0.02), accentColor, { x: 0.145, y: 0.06, z: 0.129 });
   }
+  // Ранец собран в тот же меш, что и жилет: меньше draw calls, а антенна вынесена в гибкую группу.
+  chest.add(box(0.25, 0.27, 0.13, 0.035), dark, { y: 0.02, z: -0.175 });
+  chest.add(box(0.2, 0.07, 0.045, 0.015), suitDark, { y: 0.115, z: -0.235 });
+  chest.add(box(0.085, 0.11, 0.06, 0.02), dark, { x: -0.16, y: -0.03, z: -0.16 });
+  chest.add(box(0.085, 0.11, 0.06, 0.02), dark, { x: 0.16, y: -0.03, z: -0.16 });
+  chest.add(box(0.03, 0.02, 0.02, 0.005), accentColor, { x: -0.16, y: 0.0, z: -0.193 });
+  // Баллоны с крышками, скатка-мат сверху и шланг.
+  chest.add(cyl(0.043, 0.043, 0.2, 8), plate, { x: -0.066, y: 0.015, z: -0.24 });
+  chest.add(cyl(0.043, 0.043, 0.2, 8), plate, { x: 0.066, y: 0.015, z: -0.24 });
+  chest.add(cyl(0.03, 0.03, 0.03, 8), plateLight, { x: -0.066, y: 0.125, z: -0.24 });
+  chest.add(cyl(0.03, 0.03, 0.03, 8), plateLight, { x: 0.066, y: 0.125, z: -0.24 });
+  chest.add(cyl(0.03, 0.03, 0.03, 8), steel, { x: -0.066, y: -0.095, z: -0.24 });
+  chest.add(cyl(0.03, 0.03, 0.03, 8), steel, { x: 0.066, y: -0.095, z: -0.24 });
+  chest.add(cyl(0.045, 0.045, 0.3, 8), suitDark, { y: 0.165, z: -0.165, rz: Math.PI / 2 });
+  chest.add(box(0.04, 0.1, 0.1, 0.012), dark, { x: -0.075, y: 0.165, z: -0.165 });
+  chest.add(box(0.04, 0.1, 0.1, 0.012), dark, { x: 0.075, y: 0.165, z: -0.165 });
+  chest.add(cyl(0.012, 0.012, 0.38, 6), dark, { x: 0.05, y: -0.09, z: -0.225, rz: Math.PI / 2 });
+  chest.add(box(0.04, 0.03, 0.03, 0.008), accentColor, { x: -0.1, y: 0.09, z: -0.235 });
   torso.add(chest.build());
 
-  const backpack = new Part();
-  backpack.add(box(0.25, 0.27, 0.13, 0.035), dark, { y: 0.02, z: -0.175 });
-  backpack.add(box(0.2, 0.07, 0.045, 0.015), suitDark, { y: 0.115, z: -0.235 });
-  backpack.add(box(0.085, 0.11, 0.06, 0.02), dark, { x: -0.16, y: -0.03, z: -0.16 });
-  backpack.add(box(0.085, 0.11, 0.06, 0.02), dark, { x: 0.16, y: -0.03, z: -0.16 });
-  backpack.add(box(0.03, 0.02, 0.02, 0.005), accentColor, { x: -0.16, y: 0.0, z: -0.193 });
-  // Баллоны с крышками, скатка-мат сверху, шланг и антенна.
-  backpack.add(cyl(0.043, 0.043, 0.2, 8), plate, { x: -0.066, y: 0.015, z: -0.24 });
-  backpack.add(cyl(0.043, 0.043, 0.2, 8), plate, { x: 0.066, y: 0.015, z: -0.24 });
-  backpack.add(cyl(0.03, 0.03, 0.03, 8), plateLight, { x: -0.066, y: 0.125, z: -0.24 });
-  backpack.add(cyl(0.03, 0.03, 0.03, 8), plateLight, { x: 0.066, y: 0.125, z: -0.24 });
-  backpack.add(cyl(0.03, 0.03, 0.03, 8), steel, { x: -0.066, y: -0.095, z: -0.24 });
-  backpack.add(cyl(0.03, 0.03, 0.03, 8), steel, { x: 0.066, y: -0.095, z: -0.24 });
-  backpack.add(cyl(0.045, 0.045, 0.3, 8), suitDark, { y: 0.165, z: -0.165, rz: Math.PI / 2 });
-  backpack.add(box(0.04, 0.1, 0.1, 0.012), dark, { x: -0.075, y: 0.165, z: -0.165 });
-  backpack.add(box(0.04, 0.1, 0.1, 0.012), dark, { x: 0.075, y: 0.165, z: -0.165 });
-  backpack.add(cyl(0.012, 0.012, 0.38, 6), dark, { x: 0.05, y: -0.09, z: -0.225, rz: Math.PI / 2 });
-  backpack.add(cyl(0.006, 0.006, 0.28, 5), dark, { x: 0.1, y: 0.22, z: -0.19, rz: 0.2 });
-  backpack.add(box(0.04, 0.03, 0.03, 0.008), accentColor, { x: -0.1, y: 0.09, z: -0.235 });
-  backpack.light(ball(0.016, 6, 5), accentColor, { x: 0.13, y: 0.34, z: -0.19 });
-  torso.add(backpack.build());
+  // Антенна на ранце: отдельная группа с шарниром у основания, качается от ветра.
+  const sway = new THREE.Group();
+  sway.position.set(0.1, 0.08, -0.19);
+  const antenna = new Part();
+  antenna.add(cyl(0.006, 0.006, 0.28, 5), dark, { y: 0.14, rz: 0.2 });
+  antenna.light(ball(0.016, 6, 5), accentColor, { x: 0.03, y: 0.26, z: 0 });
+  sway.add(antenna.build());
+  torso.add(sway);
 
   const head = new THREE.Group();
   head.position.y = 1.1;
@@ -202,6 +209,24 @@ export function buildSoldier(armor = 0, accent = 0): UnitModel {
     if (tier >= 2) {
       part.add(box(0.115, 0.04, 0.125, 0.015), plateLight, { y: 0.068, x: 0.01 * side });
       part.add(box(0.04, 0.07, 0.05, 0.012), plate, { x: 0.07 * side, y: -0.04, z: 0.0, rz: -0.2 * side });
+    }
+    if (role && side < 0) {
+      // Значок роли на внешней стороне левого наплечника: крест, прицел, шеврон или нашивка.
+      const bx = 0.08 * side;
+      part.add(box(0.012, 0.075, 0.08, 0.004), dark, { x: bx, y: 0.02, z: 0.02 });
+      if (role === 'medic') {
+        part.add(box(0.012, 0.018, 0.055, 0.003), accentColor, { x: bx + 0.006 * side, y: 0.02, z: 0.02 });
+        part.add(box(0.012, 0.055, 0.018, 0.003), accentColor, { x: bx + 0.006 * side, y: 0.02, z: 0.02 });
+      } else if (role === 'sniper') {
+        part.add(torus(0.024, 0.006, 4, 10), accentColor, { x: bx + 0.006 * side, y: 0.02, z: 0.02, ry: Math.PI / 2 });
+        part.add(box(0.014, 0.012, 0.052, 0.002), accentColor, { x: bx + 0.006 * side, y: 0.02, z: 0.02 });
+      } else if (role === 'heavy') {
+        part.add(box(0.012, 0.02, 0.058, 0.003), accentColor, { x: bx + 0.006 * side, y: 0.038, z: 0.02 });
+        part.add(box(0.012, 0.02, 0.058, 0.003), accentColor, { x: bx + 0.006 * side, y: 0.002, z: 0.02 });
+      } else {
+        part.add(box(0.012, 0.02, 0.058, 0.003), accentColor, { x: bx + 0.006 * side, y: 0.038, z: 0.02, rx: 0.45 });
+        part.add(box(0.012, 0.02, 0.058, 0.003), accentColor, { x: bx + 0.006 * side, y: 0.002, z: 0.02, rx: 0.45 });
+      }
     }
     pivot.add(part.build());
     return pivot;
@@ -288,6 +313,7 @@ export function buildSoldier(armor = 0, accent = 0): UnitModel {
     head,
     weapon,
     muzzle,
+    sway,
     parts: [torso, head, leftArm, rightArm],
     restPose: { leftArm: -1.15, rightArm: -0.95, leftArmZ: 0.5, weaponZ: 0 },
     aimPose: { leftArm: -1.45, rightArm: -1.35, leftArmZ: 0.55, weaponZ: 0.05 }
