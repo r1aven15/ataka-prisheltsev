@@ -116,6 +116,13 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug assembleRelease --no-daemon
+      - name: Проверка подписи APK
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          APKSIGNER="$(ls -d "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk
       - name: Подготовить APK
         run: |
           mkdir -p dist/android
@@ -151,7 +158,7 @@ jobs:
             Подписанная сборка для Android (release) и отладочная (debug).
 
             **Установка.** Скачайте `app-release.apk` на телефон, откройте файл и разрешите установку
-            из этого источника. Если раньше стояла debug-сборка, сначала удалите её: подписи разные.
+            из этого источника. Если раньше стояла сборка с другим сертификатом (старые версии до 2.8.0), удалите её один раз: Android не ставит обновление поверх чужой подписи. Дальше обновления ставятся поверх сохранённых данных.
 
             Если установка «зависает»: проверьте, что скачался весь файл (3.5 МБ) — сверьте SHA-256
             с `SHA256SUMS.txt`, — и что браузеру разрешена установка приложений.
