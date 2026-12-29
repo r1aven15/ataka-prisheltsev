@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { FpsMeter, initialQuality, nextPixelRatio, pixelRatioCap } from '../../src/game/quality';
 import { accentIndex, armorTier, SOLDIER_ACCENTS } from '../../src/game/models';
+import { ROLE_COLORS, ROLE_CSS, ROLE_NAMES, soldierRole } from '../../src/game/roles';
 
 describe('качество графики', () => {
   it('на телефоне и слабых машинах не включает высокий уровень', () => {
@@ -59,5 +60,23 @@ describe('модели бойцов', () => {
     expect(armorTier(20)).toBe(1);
     expect(armorTier(40)).toBe(2);
     expect(armorTier(55)).toBe(2);
+  });
+});
+
+describe('роли бойцов', () => {
+  it('роль зависит от оружия и снаряжения', () => {
+    const base = { aim: 60, rockets: 0, medkits: 1 };
+    expect(soldierRole({ ...base, weaponId: 'rifle' })).toBe('assault');
+    expect(soldierRole({ ...base, weaponId: 'rifle', aim: 70 })).toBe('sniper');
+    expect(soldierRole({ ...base, weaponId: 'laser' })).toBe('sniper');
+    expect(soldierRole({ ...base, weaponId: 'heavy' })).toBe('heavy');
+    expect(soldierRole({ ...base, weaponId: 'rifle', rockets: 1 })).toBe('heavy');
+    expect(soldierRole({ ...base, weaponId: 'pistol', medkits: 2 })).toBe('medic');
+  });
+
+  it('у каждой роли свой цвет и название', () => {
+    expect(new Set(Object.values(ROLE_COLORS)).size).toBe(4);
+    expect(new Set(Object.values(ROLE_CSS)).size).toBe(4);
+    expect(Object.values(ROLE_NAMES).every(Boolean)).toBe(true);
   });
 });
