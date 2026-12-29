@@ -1,46 +1,23 @@
 /** 3D-сцена боя: рельеф, юниты, туман войны, подсветка пути, камера, эффекты. */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { idx, tileAt } from '../logic/grid';
-const PICKUP_COLORS: Record<string, number> = {
-  stim: 0x64ff9b,
-  adrenaline: 0xffd166,
-  focus: 0x8be9fd,
-  medkit: 0x9ef0ff,
-  alloy: 0x8ea4b8,
-  elerium: 0x5ea9ff
-};
 
-import type { BattleEvent, BattleState, GroundKind, Tile } from '../logic/types';
+import type { BattleEvent, BattleState } from '../logic/types';
 import { SceneEngine } from './engine';
 import { Fx } from './fx';
-import {
-  accentIndex,
-  buildAlien,
-  buildHealthBar,
-  buildSoldier,
-  buildUfoWreck,
-  barrelGeometry,
-  crateGeometry,
-  debrisGeometry,
-  grassTuftGeometry,
-  rockGeometry,
-  treeCrownGeometry,
-  treeTrunkGeometry,
-  wallGeometry,
-  type HealthBar,
-  type UnitModel
-} from './models';
+import { accentIndex, buildAlien, buildHealthBar, buildSoldier, type HealthBar, type UnitModel } from './models';
 import {
   createBlobShadowTexture,
   createDownedHaloTexture,
   createDownedMarkerTexture,
   createStunMarkerTexture,
-  createGrassTexture,
-  createGroundTexture,
   createStars
 } from './textures';
-import { LEVEL_HEIGHT, PALETTE, type Quality } from './theme';
+import { soldierRole } from './roles';
+import { PALETTE, type Quality } from './theme';
+import { buildTerrain, tileTop } from './battleStage';
+import { pickFrom, playBattleEvents, standUpUnit, syncPickupViews, updateBattle } from './battleAnim';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface BattleCallbacks {
   onTileClick: (x: number, y: number) => void;
@@ -48,7 +25,7 @@ export interface BattleCallbacks {
   onHover: (tile: { x: number; y: number } | null) => void;
 }
 
-interface UnitView {
+export interface UnitView {
   model: UnitModel;
   bar: HealthBar;
   group: THREE.Group;
@@ -59,6 +36,10 @@ interface UnitView {
   hp: number;
   /** 0..1 — насколько боец в позе прицеливания. */
   aim: number;
+  /** 0..1 — отдача после выстрела: оружие уходит назад, корпус отклоняется. */
+  recoil: number;
+  /** Боковой наклон при гибели: у каждого своё направление падения. */
+  deathTilt: number;
   /** 0..1 — вспышка от попадания. */
   flinch: number;
   /** 0..1 — прогресс падения при гибели; -1 пока юнит жив. */
@@ -79,7 +60,6 @@ interface UnitView {
 }
 
 
-const tileTop = (tile: Tile | null): number => (tile ? 0.18 + tile.height * LEVEL_HEIGHT : 0.18);
 
 /** Текстуры креста и пятна общие: канвас на каждого раненого — лишняя память. */
 let downedMarkerTexture: THREE.Texture | null = null;
@@ -90,24 +70,24 @@ const haloTexture = (): THREE.Texture => (downedHaloTexture ??= createDownedHalo
 const stunTexture = (): THREE.Texture => (stunMarkerTex ??= createStunMarkerTexture());
 
 export class BattleView {
-  private engine: SceneEngine;
-  private fx: Fx;
-  private terrainParts: { mesh: THREE.Mesh; tiles: number[]; base: Float32Array; factors: Float32Array }[] = [];
-  private mapSize = { w: 0, h: 0 };
-  private unitViews = new Map<string, UnitView>();
-  private objects: { mesh: THREE.InstancedMesh; tiles: number[]; matrices: THREE.Matrix4[] }[] = [];
+  engine: SceneEngine;
+  fx: Fx;
+  terrainParts: { mesh: THREE.Mesh; tiles: number[]; base: Float32Array; factors: Float32Array }[] = [];
+  mapSize = { w: 0, h: 0 };
+  unitViews = new Map<string, UnitView>();
+  objects: { mesh: THREE.InstancedMesh; tiles: number[]; matrices: THREE.Matrix4[] }[] = [];
   private hoverBox: THREE.LineSegments;
   private reachMesh: THREE.Mesh | null = null;
   private pathGroup = new THREE.Group();
-  private ring: THREE.Mesh;
+  ring: THREE.Mesh;
   private sun: THREE.DirectionalLight;
-  private state: BattleState | null = null;
-  private target = new THREE.Vector3();
-  private desired = new THREE.Vector3();
-  private distance = 14;
-  private desiredDistance = 14;
-  private azimuth = Math.PI * 0.25;
-  private elevation = 0.78;
+  state: BattleState | null = null;
+  target = new THREE.Vector3();
+  desired = new THREE.Vector3();
+  distance = 14;
+  desiredDistance = 14;
+  azimuth = Math.PI * 0.25;
+  elevation = 0.78;
   private pointers = new Map<number, { x: number; y: number }>();
   private dragStart = { x: 0, y: 0, time: 0 };
   private dragging = false;
@@ -116,8 +96,9 @@ export class BattleView {
   private pinchDistance = 0;
   private disposed = false;
   private lastFocusId: string | null = null;
-  private cameraDir = new THREE.Vector3();
-  private grass: THREE.InstancedMesh | null = null;
+  cameraDir = new THREE.Vector3();
+  grass: THREE.InstancedMesh | null = null;
+  mist: THREE.Points | null = null;
 
   constructor(
     container: HTMLElement,
@@ -125,14 +106,15 @@ export class BattleView {
     quality: Quality = 'high'
   ) {
     this.engine = new SceneEngine(container, { quality, fov: 45, bloom: { strength: 0.42, radius: 0.6, threshold: 0.85 } });
-    this.engine.scene.background = new THREE.Color(0x0a151b);
-    this.engine.scene.fog = new THREE.FogExp2(0x0e1c22, 0.008);
+    // Холодная ночная подсветка: синеватый туман, лунный ключевой свет и синий контровой.
+    this.engine.scene.background = new THREE.Color(0x08131c);
+    this.engine.scene.fog = new THREE.FogExp2(0x0c1b28, 0.011);
     this.fx = new Fx(this.engine.scene);
 
-    const hemi = new THREE.HemisphereLight(0xa8cfe4, 0x2f3020, 1.35);
+    const hemi = new THREE.HemisphereLight(0xb9d6ff, 0x1d2622, 1.2);
     this.engine.scene.add(hemi);
 
-    this.sun = new THREE.DirectionalLight(0xfff0d4, 3.8);
+    this.sun = new THREE.DirectionalLight(0xe9f2ff, 3.4);
     this.sun.position.set(12, 20, 9);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -146,11 +128,11 @@ export class BattleView {
     this.sun.shadow.normalBias = 0.02;
     this.engine.scene.add(this.sun, this.sun.target);
 
-    const rim = new THREE.DirectionalLight(0x6fa8d8, 0.85);
+    const rim = new THREE.DirectionalLight(0x5b93e0, 1.15);
     rim.position.set(-14, 8, -12);
     this.engine.scene.add(rim);
 
-    this.engine.scene.add(new THREE.AmbientLight(0x54503f, 0.7));
+    this.engine.scene.add(new THREE.AmbientLight(0x3a4a60, 0.55));
 
     const sky = createStars(900, 90);
     this.engine.scene.add(sky);
@@ -198,9 +180,11 @@ export class BattleView {
 
   /** Полная пересборка сцены боя. */
   setBattle(state: BattleState) {
+    // Новая карта — старые пятна крови и гари не переносим.
+    if (this.state && this.state.map !== state.map) this.fx.clearDecals();
     this.state = state;
     if (!this.terrainParts.length || this.mapSize.w !== state.map.w || this.mapSize.h !== state.map.h) {
-      this.buildTerrain(state);
+      buildTerrain(this, state);
       this.centerCamera();
       const first = state.units.find((u) => u.id === state.selectedId) ?? state.units.find((u) => u.faction === 'xcom');
       if (first) this.focusUnit(first.id, false);
@@ -218,275 +202,6 @@ export class BattleView {
     }
   }
 
-  private buildTerrain(state: BattleState) {
-    for (const part of this.terrainParts) {
-      this.engine.scene.remove(part.mesh);
-      part.mesh.geometry.dispose();
-      (part.mesh.material as THREE.Material).dispose();
-    }
-    this.terrainParts = [];
-    for (const obj of this.objects) {
-      this.engine.scene.remove(obj.mesh);
-      obj.mesh.geometry.dispose();
-      (obj.mesh.material as THREE.Material).dispose();
-    }
-    this.objects = [];
-
-    const { map } = state;
-    this.mapSize = { w: map.w, h: map.h };
-    const groups = new Map<GroundKind, { geos: THREE.BufferGeometry[]; tiles: number[] }>();
-
-    map.tiles.forEach((tile, i) => {
-      const x = i % map.w;
-      const y = Math.floor(i / map.w);
-      const top = tileTop(tile);
-      const geo = new THREE.BoxGeometry(1, top + 0.4, 1);
-      geo.translate(x - map.w / 2 + 0.5, (top - 0.4) / 2, y - map.h / 2 + 0.5);
-      const group = groups.get(tile.ground) ?? { geos: [], tiles: [] };
-      group.geos.push(geo);
-      group.tiles.push(i);
-      groups.set(tile.ground, group);
-    });
-
-    for (const [kind, group] of groups) {
-      const merged = mergeGeometries(group.geos, false)!;
-      group.geos.forEach((geo) => geo.dispose());
-      const base = new Float32Array(merged.getAttribute('position').count * 3);
-      group.tiles.forEach((tileIndex, tileOrder) => {
-        const tx = tileIndex % map.w;
-        const ty = Math.floor(tileIndex / map.w);
-        const tone = 0.94 + Math.sin(tx * 1.7 + ty * 2.3) * 0.05;
-        for (let v = 0; v < 24; v++) {
-          const offset = (tileOrder * 24 + v) * 3;
-          // Боковые грани чуть темнее верхней — читается как откос.
-          const side = v >= 8 && v < 12 ? 1 : 0.9;
-          base[offset] = tone * side;
-          base[offset + 1] = tone * side;
-          base[offset + 2] = tone * side;
-        }
-      });
-      merged.setAttribute('color', new THREE.Float32BufferAttribute(base.slice(), 3));
-
-      const material = new THREE.MeshStandardMaterial({
-        map: createGroundTexture(kind),
-        vertexColors: true,
-        roughness: 0.95,
-        metalness: kind === 'metal' ? 0.45 : 0.05
-      });
-      const mesh = new THREE.Mesh(merged, material);
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
-      // На большой карте тени от рельефа слишком дороги: объекты тень дают, земля — нет.
-      mesh.castShadow = group.tiles.length < 2500;
-      this.engine.scene.add(mesh);
-      this.terrainParts.push({ mesh, tiles: group.tiles, base, factors: new Float32Array(group.tiles.length).fill(-1) });
-    }
-
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(map.w * 3, map.h * 3),
-      new THREE.MeshStandardMaterial({ color: 0x0b1418, roughness: 1 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.42;
-    ground.receiveShadow = true;
-    ground.matrixAutoUpdate = false;
-    ground.updateMatrix();
-    this.engine.scene.add(ground);
-
-    this.buildObjects(state);
-    this.buildUfo(state);
-    this.buildGrass(state);
-  }
-
-  /** Кустики травы: одна инстанс-геометрия на всю карту, без тени — только приём. */
-  private buildGrass(state: BattleState) {
-    if (this.grass) {
-      this.engine.scene.remove(this.grass);
-      this.grass.geometry.dispose();
-      (this.grass.material as THREE.Material).dispose();
-      this.grass = null;
-    }
-    const { map } = state;
-    const spots: THREE.Matrix4[] = [];
-    map.tiles.forEach((tile, i) => {
-      if (tile.ground !== 'grass' || tile.object) return;
-      if (i % 6 !== 0) return;
-      const x = i % map.w;
-      const y = Math.floor(i / map.w);
-      const yaw = (((i * 37) % 100) / 100) * Math.PI;
-      const scale = 0.55 + (((i * 13) % 45) / 100);
-      spots.push(
-        new THREE.Matrix4().compose(
-          new THREE.Vector3(x - map.w / 2 + 0.5, tileTop(tile), y - map.h / 2 + 0.5),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
-          new THREE.Vector3(scale, scale, scale)
-        )
-      );
-    });
-    if (!spots.length) return;
-    const material = new THREE.MeshStandardMaterial({
-      map: createGrassTexture(),
-      color: 0xffffff,
-      side: THREE.DoubleSide,
-      roughness: 1,
-      alphaTest: 0.4,
-      transparent: false
-    });
-    const mesh = new THREE.InstancedMesh(grassTuftGeometry(), material, spots.length);
-    const tint = new THREE.Color();
-    spots.forEach((matrix, i) => {
-      mesh.setMatrixAt(i, matrix);
-      const shade = 0.85 + ((i * 29) % 40) / 260;
-      tint.setHex(i % 3 === 0 ? 0xa8cf92 : 0x86b47a).multiplyScalar(shade);
-      mesh.setColorAt(i, tint);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = false;
-    mesh.updateMatrix();
-    this.engine.scene.add(mesh);
-    this.grass = mesh;
-  }
-
-  private buildObjects(state: BattleState) {
-    const { map } = state;
-    const groups: Record<string, { geometry: THREE.BufferGeometry; color: number; metalness?: number }> = {
-      tree: { geometry: treeTrunkGeometry(), color: PALETTE.treeTrunk },
-      crown: { geometry: treeCrownGeometry(), color: PALETTE.treeCrown },
-      rock: { geometry: rockGeometry(), color: PALETTE.rock },
-      crate: { geometry: crateGeometry(), color: 0xffffff },
-      barrel: { geometry: barrelGeometry(), color: 0xffffff, metalness: 0.35 },
-      wall: { geometry: wallGeometry(), color: 0xffffff, metalness: 0.2 },
-      'ufo-wall': { geometry: wallGeometry(), color: 0xb9c8d2, metalness: 0.7 },
-      debris: { geometry: debrisGeometry(), color: 0x555c60 }
-    };
-
-    const placements: Record<string, { tile: number; matrix: THREE.Matrix4; color?: number }[]> = {};
-    for (const key of Object.keys(groups)) placements[key] = [];
-
-    // Центр корпуса НЛО: кольцо обшивки выставляется по касательной.
-    let metalSum = 0;
-    let metalX = 0;
-    let metalZ = 0;
-    map.tiles.forEach((tile, i) => {
-      if (tile.ground !== 'metal') return;
-      metalSum += 1;
-      metalX += (i % map.w) - map.w / 2 + 0.5;
-      metalZ += Math.floor(i / map.w) - map.h / 2 + 0.5;
-    });
-    const hullX = metalSum ? metalX / metalSum : 0;
-    const hullZ = metalSum ? metalZ / metalSum : 0;
-
-    map.tiles.forEach((tile, i) => {
-      if (!tile.object) return;
-      const x = i % map.w;
-      const y = Math.floor(i / map.w);
-      const wx = x - map.w / 2 + 0.5;
-      const wz = y - map.h / 2 + 0.5;
-      const top = tileTop(tile);
-      const yaw = ((i * 53) % 100) / 100 * Math.PI * 2;
-      const matrix = new THREE.Matrix4();
-
-      if (tile.object === 'tree') {
-        matrix.compose(new THREE.Vector3(wx, top + 0.42, wz), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
-        placements.tree.push({ tile: i, matrix: matrix.clone() });
-        // Три слоя кроны: снизу темнее и шире, сверху светлее — объём без доп. геометрии.
-        const layers = [
-          { y: 0.86, s: 1.0, c: 0x2b5230, dx: 0, dz: 0 },
-          { y: 1.12, s: 0.74, c: 0x3a6b3c, dx: 0.06, dz: -0.05 },
-          { y: 1.3, s: 0.46, c: 0x4a7f45, dx: -0.04, dz: 0.04 }
-        ];
-        for (const layer of layers) {
-          const crownMatrix = new THREE.Matrix4().compose(
-            new THREE.Vector3(wx + layer.dx, top + layer.y, wz + layer.dz),
-            new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
-            new THREE.Vector3(layer.s, layer.s * 1.1, layer.s)
-          );
-          placements.crown.push({ tile: i, matrix: crownMatrix, color: layer.c });
-        }
-      } else if (tile.object === 'wall') {
-        matrix.compose(
-          new THREE.Vector3(wx, top + 0.55, wz),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
-          new THREE.Vector3(1, 1, 1)
-        );
-        placements.wall.push({ tile: i, matrix });
-      } else if (tile.object === 'ufo-wall') {
-        const tangent = Math.atan2(wz - hullZ, wx - hullX) + Math.PI / 2;
-        matrix.compose(
-          new THREE.Vector3(wx, top + 0.62, wz),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, tangent, 0)),
-          new THREE.Vector3(2.6, 1.25, 0.45)
-        );
-        placements['ufo-wall'].push({ tile: i, matrix });
-      } else if (tile.object === 'crate' || tile.object === 'barrel' || tile.object === 'rock' || tile.object === 'debris') {
-        const key = tile.object;
-        const scale = key === 'rock' ? 0.9 + ((i * 17) % 30) / 100 : 1;
-        matrix.compose(
-          new THREE.Vector3(wx, top + (key === 'crate' ? 0.3 : key === 'barrel' ? 0.36 : key === 'rock' ? 0.2 : 0.05), wz),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
-          new THREE.Vector3(scale, scale, scale)
-        );
-        placements[key].push({ tile: i, matrix });
-      }
-    });
-
-    for (const [key, list] of Object.entries(placements)) {
-      if (!list.length) continue;
-      const cfg = groups[key];
-      const material = new THREE.MeshStandardMaterial({
-        color: cfg.color,
-        // Цвета вершин есть только у детализированных пропсов (ящик, бочка, стена).
-        vertexColors: Boolean(cfg.geometry.getAttribute('color')),
-        flatShading: true,
-        roughness: 0.85,
-        metalness: cfg.metalness ?? 0.1
-      });
-      const mesh = new THREE.InstancedMesh(cfg.geometry, material, list.length);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      const tint = new THREE.Color();
-      list.forEach((entry, i) => {
-        mesh.setMatrixAt(i, entry.matrix);
-        if (entry.color !== undefined) {
-          tint.setHex(entry.color);
-          mesh.setColorAt(i, tint);
-        }
-      });
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.instanceMatrix.needsUpdate = true;
-      // Статика: матрицы не пересчитываются каждый кадр.
-      mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
-      this.engine.scene.add(mesh);
-      this.objects.push({ mesh, tiles: list.map((entry) => entry.tile), matrices: list.map((entry) => entry.matrix) });
-    }
-  }
-
-  private buildUfo(state: BattleState) {
-    const { map } = state;
-    let cx = 0;
-    let cz = 0;
-    let count = 0;
-    map.tiles.forEach((tile, i) => {
-      if (tile.ground !== 'metal') return;
-      cx += (i % map.w) - map.w / 2 + 0.5;
-      cz += Math.floor(i / map.w) - map.h / 2 + 0.5;
-      count++;
-    });
-    if (!count) return;
-    cx /= count;
-    cz /= count;
-    const wreck = buildUfoWreck();
-    wreck.position.set(cx, 0.02, cz);
-    wreck.rotation.y = 0.6;
-    wreck.rotation.z = 0.04;
-    wreck.scale.setScalar(1.7);
-    this.engine.scene.add(wreck);
-  }
-
   private syncUnits(state: BattleState) {
     const seen = new Set<string>();
     for (const unit of state.units) {
@@ -495,7 +210,7 @@ export class BattleView {
       if (!view) {
         const model =
           unit.faction === 'xcom'
-            ? buildSoldier(unit.armor, accentIndex(unit.name))
+            ? buildSoldier(unit.armor, accentIndex(unit.name), soldierRole(unit))
             : buildAlien(unit.alienId === 'brute' ? 'brute' : 'grey');
         const group = new THREE.Group();
         group.add(model.group);
@@ -528,6 +243,8 @@ export class BattleView {
           facing: group.rotation.y,
           hp: unit.hp,
           aim: 0,
+          recoil: 0,
+          deathTilt: ((unit.id.length * 37 + unit.x * 13 + unit.y * 7) % 100) / 100 - 0.5,
           flinch: 0,
           death: unit.alive || unit.downed ? (unit.downed ? 0 : -1) : 1,
           downed: Boolean(unit.downed),
@@ -703,44 +420,11 @@ export class BattleView {
 
   private firesCache = new Set<string>();
 
-  private pickupViews = new Map<string, THREE.Mesh>();
+  pickupViews = new Map<string, THREE.Mesh>();
 
   /** Светящиеся кристаллы артефактов; подобранные исчезают. */
   private syncPickups(state: BattleState) {
-    const seen = new Set<string>();
-    for (const pickup of state.pickups) {
-      seen.add(pickup.id);
-      let mesh = this.pickupViews.get(pickup.id);
-      if (!mesh) {
-        const color = PICKUP_COLORS[pickup.kind];
-        const geo = new THREE.OctahedronGeometry(0.22, 0);
-        const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.3, roughness: 0.4, metalness: 0.35 });
-        mesh = new THREE.Mesh(geo, mat);
-        // Тёмная подставка: предмет читается как объект, а не как пятно свечения.
-        const base = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.2, 0.24, 0.05, 12),
-          new THREE.MeshStandardMaterial({ color: 0x1b242a, roughness: 0.9 })
-        );
-        base.position.y = -0.34;
-        mesh.add(base);
-        mesh.position.set(
-          pickup.x - state.map.w / 2 + 0.5,
-          tileTop(tileAt(state.map, pickup.x, pickup.y)) + 0.42,
-          pickup.y - state.map.h / 2 + 0.5
-        );
-        this.engine.scene.add(mesh);
-        this.pickupViews.set(pickup.id, mesh);
-      }
-      const explored = state.explored[idx(state.map, pickup.x, pickup.y)];
-      mesh.visible = !pickup.taken && Boolean(explored);
-    }
-    for (const [id, mesh] of this.pickupViews) {
-      if (seen.has(id)) continue;
-      this.engine.scene.remove(mesh);
-      mesh.geometry.dispose();
-      (mesh.material as THREE.Material).dispose();
-      this.pickupViews.delete(id);
-    }
+    syncPickupViews(this, state);
   }
 
   /** Подсветка достижимых клеток мягкой заливкой. */
@@ -858,7 +542,7 @@ export class BattleView {
   }
 
   /** Вид юнита, стоящего на клетке: нужен для реакции моделей на события. */
-  private unitAt(x: number, y: number): UnitView | null {
+  unitAt(x: number, y: number): UnitView | null {
     const state = this.state;
     if (!state) return null;
     const unit = state.units.find((u) => u.x === x && u.y === y);
@@ -866,153 +550,13 @@ export class BattleView {
   }
 
   playEvents(events: BattleEvent[]) {
-    if (!this.state) return;
-    const { map } = this.state;
-    const world = (x: number, y: number, lift = 0) => {
-      const top = tileTop(tileAt(map, x, y));
-      return new THREE.Vector3(x - map.w / 2 + 0.5, top + lift, y - map.h / 2 + 0.5);
-    };
-
-    for (const event of events) {
-      if (event.type === 'shot') {
-        const from = world(event.from.x, event.from.y, 0.95);
-        const to = world(event.to.x, event.to.y, 0.75);
-        this.fx.tracer(from, to, event.faction);
-        this.fx.muzzleFlash(from);
-        // Стрелок вскидывает оружие, цель дёргается от попадания.
-        const shooter = this.unitAt(event.from.x, event.from.y);
-        if (shooter) shooter.aim = 1.4;
-        if (event.hit) {
-          this.fx.explosion(to.clone().setY(to.y - 0.2), 0.5);
-          const target = this.unitAt(event.to.x, event.to.y);
-          if (target) target.flinch = 1;
-        }
-      } else if (event.type === 'explosion') {
-        this.fx.explosion(world(event.x, event.y, 0.25), event.radius);
-      } else if (event.type === 'down') {
-        this.fx.death(world(event.x, event.y, 0.5), 'xcom');
-      } else if (event.type === 'revive') {
-        this.fx.heal(world(event.x, event.y, 0.6));
-      } else if (event.type === 'death') {
-        this.fx.death(world(event.x, event.y, 0.5), event.faction);
-      } else if (event.type === 'heal' || event.type === 'pickup') {
-        this.fx.heal(world(event.x, event.y, 0.3));
-      } else if (event.type === 'stun') {
-        this.fx.stun(world(event.from.x, event.from.y, 0.95), world(event.to.x, event.to.y, 0.8), event.hit);
-      } else if (event.type === 'psionic') {
-        this.fx.psionic(world(event.from.x, event.from.y, 1.1), world(event.to.x, event.to.y, 0.9));
-      }
-    }
+    playBattleEvents(this, events);
   }
-
-  private update = (dt: number, elapsed: number) => {
-    this.fx.update(dt);
-    this.target.lerp(this.desired, Math.min(1, dt * 6));
-    this.distance += (this.desiredDistance - this.distance) * Math.min(1, dt * 6);
-
-    // Переиспользуемый вектор: в кадре не должно быть аллокаций.
-    const dir = this.cameraDir;
-    dir.set(
-      Math.sin(this.azimuth) * Math.cos(this.elevation),
-      Math.sin(this.elevation),
-      Math.cos(this.azimuth) * Math.cos(this.elevation)
-    );
-    this.engine.camera.position.copy(this.target).addScaledVector(dir, this.distance);
-    this.engine.camera.lookAt(this.target);
-
-    for (const mesh of this.pickupViews.values()) {
-      if (!mesh.visible) continue;
-      mesh.rotation.y = elapsed * 1.6;
-      mesh.position.y += Math.sin(elapsed * 3 + mesh.position.x) * 0.0012;
-    }
-
-    this.ring.rotation.z = elapsed * 0.9;
-    const pulse = 1 + Math.sin(elapsed * 3) * 0.06;
-    this.ring.scale.setScalar(pulse);
-
-    for (const view of this.unitViews.values()) {
-      const { model } = view;
-      const rest = model.restPose;
-      const aim = model.aimPose;
-      // 0 — походная поза, 1 — прицел; таймер плавно гаснет после выстрела.
-      view.aim = Math.max(0, view.aim - dt * 0.9);
-      const blend = Math.min(1, view.aim);
-      const walk = view.walk;
-      const step = Math.sin(elapsed * 14) * walk;
-
-      if (view.walk > 0) view.walk = Math.max(0, view.walk - dt * 2.4);
-      if (view.flinch > 0) view.flinch = Math.max(0, view.flinch - dt * 3.2);
-
-      // Дыхание: корпус и голова живут, даже когда боец стоит.
-      const breath = Math.sin(elapsed * 1.7 + view.seed);
-      model.torso.position.y = view.torsoY + breath * 0.006 + Math.abs(step) * 0.01;
-      model.head.rotation.y = Math.sin(elapsed * 0.6 + view.seed) * 0.08 - blend * 0.12;
-
-      model.leftLeg.rotation.x = step * 0.5;
-      model.rightLeg.rotation.x = -step * 0.5;
-      model.leftArm.rotation.x = rest.leftArm + (aim.leftArm - rest.leftArm) * blend - step * 0.3;
-      model.rightArm.rotation.x = rest.rightArm + (aim.rightArm - rest.rightArm) * blend + step * 0.2;
-      model.leftArm.rotation.z = rest.leftArmZ + (aim.leftArmZ - rest.leftArmZ) * blend;
-      model.rightArm.rotation.z = -rest.leftArmZ * 0.5;
-      model.weapon.position.z = 0.16 + (aim.weaponZ - 0.16) * blend;
-      model.weapon.rotation.x = -blend * 0.12;
-
-      if (view.walk > 0) {
-        view.group.rotation.y += (view.facing - view.group.rotation.y) * Math.min(1, dt * 8);
-      }
-
-      // Флинч от попадания: короткая дрожь корпуса.
-      const shake = view.flinch > 0 ? Math.sin(elapsed * 70) * 0.04 * view.flinch : 0;
-      model.group.position.x = shake;
-      model.group.position.z = shake * 0.6;
-
-      // Гибель: заваливание назад с проседанием, затем труп-подложка.
-      if (view.death >= 0 && view.death < 1) {
-        view.death = Math.min(1, view.death + dt * 1.9);
-        const k = view.death;
-        const eased = 1 - (1 - k) * (1 - k);
-        model.group.rotation.x = -Math.PI * 0.48 * eased;
-        model.group.position.y = -0.08 * eased;
-        model.group.scale.setScalar(1 - 0.12 * eased);
-        view.bar.sprite.visible = false;
-        view.shadow.visible = k < 0.35;
-      }
-
-      if (view.group.visible) {
-        view.group.position.y = view.baseY + (view.walk > 0 ? Math.abs(step) * 0.03 : 0);
-      }
-
-      // Крест над раненым пульсирует, чтобы его было видно на фоне травы и обломков.
-      if (view.stunMarker?.visible) {
-        const pulse = 1 + Math.sin(elapsed * 6 + view.seed) * 0.16;
-        view.stunMarker.scale.setScalar(0.6 * pulse);
-        view.stunMarker.position.y = 1.05 + Math.sin(elapsed * 3.4 + view.seed) * 0.05;
-      }
-      if (view.marker?.visible) {
-        const pulse = 1 + Math.sin(elapsed * 4.2 + view.seed) * 0.14;
-        view.marker.scale.setScalar(0.72 * pulse);
-        view.marker.position.y = 0.95 + Math.sin(elapsed * 2.6 + view.seed) * 0.06;
-        if (view.halo) {
-          const glow = 0.55 + Math.sin(elapsed * 4.2 + view.seed) * 0.25;
-          (view.halo.material as THREE.MeshBasicMaterial).opacity = glow;
-        }
-      }
-    }
-  };
-
-  /** Возвращает бойца в стойку после реанимации: убираем позу падения и прячем крест. */
-  private standUp(view: UnitView) {
-    view.death = -1;
-    view.model.group.rotation.x = 0;
-    view.model.group.position.y = 0;
-    view.model.group.scale.setScalar(1);
-    view.bar.sprite.visible = true;
-    view.shadow.visible = true;
-    if (view.marker) view.marker.visible = false;
-    if (view.halo) view.halo.visible = false;
+  private update = (dt: number, elapsed: number) => updateBattle(this, dt, elapsed);
+    private standUp(view: UnitView) {
+    standUpUnit(view);
   }
-
-  /** Экранная точка тела бойца — для подсказок и e2e. */
+/** Экранная точка тела бойца — для подсказок и e2e. */
   unitScreenPoint(id: string): { x: number; y: number } | null {
     const state = this.state;
     const view = this.unitViews.get(id);
@@ -1027,43 +571,9 @@ export class BattleView {
     };
   }
 
-  /** Луч из экранной точки: юнит под курсором или клетка рельефа. */
   pick(clientX: number, clientY: number): { unitId?: string; tile?: { x: number; y: number } } {
-    const state = this.state;
-    if (!state) return {};
-    const rect = this.engine.renderer.domElement.getBoundingClientRect();
-    const pointer = new THREE.Vector2(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1
-    );
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(pointer, this.engine.camera);
-
-    const unitGroups: THREE.Object3D[] = [];
-    for (const [id, view] of this.unitViews) {
-      if (!view.group.visible) continue;
-      view.group.userData.unitId = id;
-      unitGroups.push(view.group);
-    }
-    const unitHits = raycaster.intersectObjects(unitGroups, true);
-    if (unitHits.length) {
-      let node: THREE.Object3D | null = unitHits[0].object;
-      while (node && !node.userData.unitId) node = node.parent;
-      if (node?.userData.unitId) return { unitId: node.userData.unitId as string };
-    }
-
-    if (this.terrainParts.length) {
-      const hits = raycaster.intersectObjects(this.terrainParts.map((part) => part.mesh), false);
-      if (hits.length) {
-        const point = hits[0].point;
-        const x = Math.floor(point.x + state.map.w / 2);
-        const y = Math.floor(point.z + state.map.h / 2);
-        if (x >= 0 && y >= 0 && x < state.map.w && y < state.map.h) return { tile: { x, y } };
-      }
-    }
-    return {};
+    return pickFrom(this, clientX, clientY);
   }
-
   private bindInput() {
     const element = this.engine.renderer.domElement;
 
